@@ -25,18 +25,23 @@
 
 #include "bs2b.h"
 
+#include <iterator>
+#include <ranges>
+#include <span>
+
+#if HAVE_CXXMODULES
+import common.std;
+
+import gsl;
+
+#else
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include <iterator>
 #include <numbers>
-#include <ranges>
-#include <span>
 #include <stdexcept>
 
-#if HAVE_CXXMODULES
-import gsl;
-#else
 #include "gsl/gsl"
 #endif
 

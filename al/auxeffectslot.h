@@ -12,7 +12,7 @@
 
 #include "AL/al.h"
 
-#include "core/effects/base.h"
+#include "core/effects/base.hpp"
 #include "core/effectslot.h"
 #include "gsl/pointers"
 #include "intrusive_ptr.h"
@@ -22,7 +22,7 @@
 
 #include "bitset.hpp"
 #include "eax/api.h"
-#include "eax/call.h"
+#include "eax/call.hpp"
 #include "eax/fx_slot_index.h"
 
 class EaxEffect;

@@ -20,44 +20,51 @@
 
 #include "config.h"
 
-#include "wave.hpp"
-
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
 #include <cerrno>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
-#include <functional>
+#include <span>
 #include <system_error>
-#include <thread>
 #include <vector>
 
 #include "alc/alconfig.h"
+#include "alc/events.h"
 #include "althrd_setname.h"
 #include "core/ambidefs.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
-import alstring;
-import backends.exception;
 import common.std;
+
+import alstring;
+import backends.base;
+import backends.exception;
 import core.device;
+import core.logging;
 import filesystem;
 import gsl;
-import logging;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <exception>
+#include <functional>
 #include <ostream>
+#include <thread>
+
+#include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
 #include "alstring.h"
 #include "core/device.h"
 #include "core/logging.h"
 #include "filesystem.h"
 #include "gsl/gsl"
+#include "zudl.hpp"
 #endif
 
 
@@ -511,6 +518,10 @@ auto WaveBackendFactory::init() -> bool
 
 auto WaveBackendFactory::querySupport(BackendType const type) -> bool
 { return type == BackendType::Playback; }
+
+auto WaveBackendFactory::queryEventSupport(alc::EventType const event, BackendType const type)
+    -> alc::EventSupport
+{ return BackendFactory::queryEventSupport(event, type); }
 
 auto WaveBackendFactory::enumerate(BackendType const type) -> std::vector<std::string>
 {

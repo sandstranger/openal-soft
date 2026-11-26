@@ -13,7 +13,7 @@
 
 #include "alformat.hpp"
 #include "ambidefs.h"
-#include "atomic.h"
+#include "atomic.hpp"
 #include "bitset.hpp"
 #include "bufferline.h"
 #include "decoderbase.hpp"
@@ -304,6 +304,21 @@ struct DeviceBase {
         auto refcount = mMixCount.load(std::memory_order_acquire);
         while((refcount&1)) refcount = mMixCount.load(std::memory_order_acquire);
         return refcount;
+    }
+
+    /**
+     * Waits for any current run of the mixer to finish. This may return while
+     * the mixer is running a subsequent update.
+     */
+    auto waitForCurrentMix() const noexcept BLOCKING -> void
+    {
+        if(auto const refcount = mMixCount.load(std::memory_order_acquire);
+            (refcount&1) != 0)
+        {
+            while(refcount == mMixCount.load(std::memory_order_acquire)) {
+                /* busy-wait */
+            }
+        }
     }
 
     /**

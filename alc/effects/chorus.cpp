@@ -20,43 +20,56 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <bit>
-#include <cmath>
 #include <cstdint>
-#include <limits>
-#include <numbers>
-#include <optional>
 #include <ranges>
 #include <span>
-#include <variant>
 #include <vector>
 
 #include "alc/effects/base.h"
 #include "core/bufferline.h"
-#include "core/effects/base.h"
-#include "core/effectslot.h"
 #include "core/filters/splitter.h"
 #include "core/mixer.h"
-#include "core/mixer/defs.h"
+#include "core/mixparams.hpp"
 #include "core/resampler_limits.hpp"
 #include "intrusive_ptr.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import core.ambi_utils;
 import core.context;
+import core.cubic_tables;
 import core.device;
-import cubic_tables;
+import core.effects.base;
+import core.effectslot;
+import core.mixer.defs;
+import gsl;
 import numeric;
+import opthelpers;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <variant>
+
 #include "core/ambi_utils.hpp"
 #include "core/context.h"
 #include "core/cubic_tables.hpp"
 #include "core/device.h"
+#include "core/effects/base.hpp"
+#include "core/effectslot.h"
+#include "core/mixer/defs.hpp"
+#include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 struct BufferStorage;

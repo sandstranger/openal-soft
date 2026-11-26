@@ -2,16 +2,11 @@
 #include "config.h"
 #include "config_simd.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <memory>
-#include <numbers>
 #include <ranges>
 #include <span>
 #include <vector>
@@ -25,35 +20,50 @@
 #include "alcomplex.h"
 #include "base.h"
 #include "core/bufferline.h"
-#include "core/effects/base.h"
 #include "core/filters/splitter.h"
-#include "core/fmt_traits.h"
 #include "core/mixer.h"
+#include "core/storage_formats.h"
 #include "core/uhjfilter.h"
 #include "intrusive_ptr.h"
 #include "pffft.h"
 #include "polyphase_resampler.h"
 #include "vecmat.h"
 #include "vector.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import core.ambi_utils;
 import core.buffer_storage;
 import core.context;
 import core.device;
+import core.effects.base;
 import core.effectslot;
+import core.fmt_traits;
 import gsl;
 import numeric;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <numbers>
+#include <variant>
+
 #include "core/ambi_utils.hpp"
 #include "core/buffer_storage.h"
 #include "core/context.h"
 #include "core/device.h"
+#include "core/effects/base.hpp"
 #include "core/effectslot.h"
+#include "core/fmt_traits.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "zudl.hpp"
 #endif
 
 

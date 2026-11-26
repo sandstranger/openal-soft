@@ -1,48 +1,50 @@
 
 #include "config.h"
 
-#include "AL/al.h"
-#include "AL/efx.h"
-
-#include "effects.h"
+#include <string_view>
 
 #if ALSOFT_EAX
-#include "al/eax/effect.h"
-#include "al/eax/exception.h"
+#include "al/eax/api.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.effect;
+import eax.exception;
 import eax.validator;
+
 #else
+
+#include "al/eax/call.hpp"
+#include "al/eax/effect.hpp"
+#include "al/eax/exception.hpp"
 #include "al/eax/validator.hpp"
 #endif
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
+import al.effects.handlers;
 import alc.context;
+import core.effects.base;
 import numeric;
+
 #else
+
+#include <variant>
+
+#include "AL/al.h"
+#include "AL/efx.h"
+
+#include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
+#include "core/effects/base.hpp"
 #include "numeric.hpp"
 #endif
 
 
-namespace {
-
 static_assert(EchoMaxDelay >= AL_ECHO_MAX_DELAY, "Echo max delay too short");
 static_assert(EchoMaxLRDelay >= AL_ECHO_MAX_LRDELAY, "Echo max left-right delay too short");
-
-consteval auto genDefaultProps() noexcept -> EffectProps
-{
-    return EchoProps{
-        .Delay    = AL_ECHO_DEFAULT_DELAY,
-        .LRDelay  = AL_ECHO_DEFAULT_LRDELAY,
-        .Damping  = AL_ECHO_DEFAULT_DAMPING,
-        .Feedback = AL_ECHO_DEFAULT_FEEDBACK,
-        .Spread   = AL_ECHO_DEFAULT_SPREAD};
-}
-
-} // namespace
-
-constinit const EffectProps EchoEffectProps(genDefaultProps());
 
 void EchoEffectHandler::SetParami(al::Context& context, EchoProps&, ALenum param, int)
 { context.throw_error(AL_INVALID_ENUM, "Invalid echo integer property {:#04x}", as_unsigned(param)); }

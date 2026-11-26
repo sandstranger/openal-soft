@@ -30,21 +30,13 @@
 #include <CoreFoundation/CoreFoundation.h>
 #endif
 
-#include <algorithm>
-#include <array>
 #include <bit>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
-#include <limits>
 #include <ranges>
-#include <stdexcept>
-#include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
-
-#include "envutils.hpp"
 
 #if ALSOFT_UWP
 #include <winrt/Windows.Media.Core.h> // !!This is important!!
@@ -55,21 +47,33 @@ using namespace winrt;
 #endif
 
 #if HAVE_CXXMODULES
-import alstring;
 import common.std;
+
+import alstring;
 import core.helpers;
+import core.logging;
+import envutils;
 import filesystem;
 import fmtlib;
 import gsl;
 import inout_ptr;
-import logging;
 import numeric;
+
 #else
+
+#include <algorithm>
+#include <array>
 #include <istream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
 #include "alformatpath.hpp"
 #include "alstring.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
+#include "envutils.hpp"
 #include "filesystem.h"
 #include "fmt/format.h"
 #include "fmt/ranges.h"

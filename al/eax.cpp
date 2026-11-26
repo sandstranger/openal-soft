@@ -2,7 +2,7 @@
 #include "config.h"
 
 #include <cstring>
-#include <mutex>
+#include <string_view>
 #if defined(_WIN32)
 #include <guiddef.h>
 #endif
@@ -10,20 +10,27 @@
 #include "direct_defs.h"
 #include "eax/alapi.hpp"
 #include "eax/api.h"
-#include "eax/exception.h"
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 #include "openal_apientry.h"
 
 import alc.context;
+import core.logging;
+import eax.exception;
 import gsl;
-import logging;
+
 #else
+
+#include <exception>
+#include <mutex>
+
 #include "AL/al.h"
 #include "AL/alc.h"
 #include "AL/alext.h"
 
+#include "al/eax/exception.hpp"
 #include "alc/context.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"

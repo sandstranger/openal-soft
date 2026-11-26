@@ -20,74 +20,81 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
 #include <bitset>
-#include <chrono>
-#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <iterator>
-#include <functional>
-#include <limits>
 #include <memory>
-#include <mutex>
-#include <new>
-#include <optional>
 #include <ranges>
 #include <span>
-#include <stdexcept>
-#include <string>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
 #include <unordered_map>
-#include <utility>
 #include <vector>
 
-#include "alc/backends/base.hpp"
 #include "alc/inprogext.h"
 #include "almalloc.h"
-#include "atomic.h"
-#include "core/except.h"
-#include "core/mixer/defs.h"
 #include "core/storage_formats.h"
 #include "core/voice_change.h"
 #include "direct_defs.h"
 #include "flexarray.h"
 #include "intrusive_ptr.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if ALSOFT_EAX
 #include "eax/api.h"
-#include "eax/call.h"
-#include "eax/exception.h"
 #include "eax/fx_slot_index.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.exception;
 import eax.validator;
 #else
-#include "eax/validator.hpp"
+#include "al/eax/call.hpp"
+#include "al/eax/exception.hpp"
+#include "al/eax/validator.hpp"
 #endif
 #endif
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 
 import al.iface;
 import alc.context;
 import alc.device;
+import atomic;
+import backends.base;
+import core.except;
+import core.logging;
+import core.mixer.defs;
 import core.voice;
 import format;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <variant>
+
 #include "AL/al.h"
 #include "AL/alext.h"
 #include "AL/efx.h"
@@ -97,13 +104,19 @@ import numeric;
 #include "al/debug.h"
 #include "al/filter.h"
 #include "al/source.h"
+#include "alc/backends/base.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
+#include "atomic.hpp"
+#include "core/except.hpp"
 #include "core/logging.h"
+#include "core/mixer/defs.hpp"
 #include "core/voice.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 
@@ -727,7 +740,7 @@ void SendVoiceChanges(al::Context& ctx, VoiceChange *tail)
     oldhead->mNext.store(tail, std::memory_order_release);
 
     const auto connected = device.Connected.load(std::memory_order_acquire);
-    std::ignore = device.waitForMix();
+    device.waitForCurrentMix();
     if(!connected) [[unlikely]]
     {
         if(ctx.mStopVoicesOnDisconnect.load(std::memory_order_acquire))
@@ -833,7 +846,7 @@ auto SetVoiceOffset(Voice *const oldvoice, VoicePos const& vpos, al::Source& sou
         return true;
 
     /* Otherwise, wait for any current mix to finish and check one last time. */
-    std::ignore = device.waitForMix();
+    device.waitForCurrentMix();
     if(newvoice->mPlayState.load(std::memory_order_acquire) != Voice::Pending)
         return true;
     /* The change-over failed because the old voice stopped before the new
@@ -901,8 +914,7 @@ auto AllocSource(al::Context& context) noexcept -> gsl::not_null<al::Source*>
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
     ASSUME(slidx < 64);
 
-    auto const source = gsl::make_not_null(std::construct_at(
-        std::to_address(std::next(sublist->mSources->begin(), as_signed(slidx)))));
+    auto const source = gsl::make_not_null(std::construct_at(&(*sublist->mSources)[slidx]));
 #if ALSOFT_EAX
     source->eaxInitialize(context);
 #endif // ALSOFT_EAX
@@ -955,7 +967,7 @@ auto LookupSource(std::nothrow_t, al::Context const& context, ALuint const id) n
     auto &sublist = context.mSourceList[lidx];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(sublist.mSources->begin() + as_signed(slidx));
+    return &(*sublist.mSources)[slidx];
 }
 
 [[nodiscard]]
@@ -978,8 +990,7 @@ auto LookupBuffer(std::nothrow_t, al::Device const& device, std::unsigned_integr
     auto &sublist = device.BufferList[gsl::narrow_cast<std::size_t>(lidx)];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mBuffers->begin(),
-        gsl::narrow_cast<std::ptrdiff_t>(slidx)));
+    return &(*sublist.mBuffers)[gsl::narrow_cast<std::size_t>(slidx)];
 }
 
 [[nodiscard]]
@@ -1002,8 +1013,7 @@ auto LookupFilter(std::nothrow_t, al::Device const& device, std::unsigned_integr
     auto &sublist = device.FilterList[gsl::narrow_cast<std::size_t>(lidx)];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mFilters->begin(),
-        gsl::narrow_cast<std::ptrdiff_t>(slidx)));
+    return &(*sublist.mFilters)[gsl::narrow_cast<std::size_t>(slidx)];
 }
 
 [[nodiscard]]
@@ -1026,8 +1036,7 @@ auto LookupEffectSlot(std::nothrow_t, al::Context const& context,
     auto &sublist = context.mEffectSlotList[gsl::narrow_cast<std::size_t>(lidx)];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mEffectSlots->begin(),
-        gsl::narrow_cast<std::ptrdiff_t>(slidx)));
+    return &(*sublist.mEffectSlots)[gsl::narrow_cast<std::size_t>(slidx)];
 }
 
 [[nodiscard]]
@@ -1713,7 +1722,7 @@ void SetProperty(al::Source& Source, al::Context& Context, SourceProp const prop
                  * to ensure it isn't currently looping back or reaching the
                  * end.
                  */
-                std::ignore = device.waitForMix();
+                device.waitForCurrentMix();
             }
             return;
         }
@@ -3593,7 +3602,7 @@ try {
         const auto Current = std::invoke([&source,&context]() -> const VoiceBufferItem*
         {
             if(auto *voice = GetSourceVoice(source, context))
-                return voice->mCurrentBuffer.load(std::memory_order_relaxed);
+                return voice->mCurrentBuffer.load(std::memory_order_acquire);
             return nullptr;
         });
         const auto qiter = std::ranges::find(source.mQueue, Current,
@@ -4624,7 +4633,7 @@ auto al::Source::eax_create_direct_filter_param() const noexcept -> EaxAlLowPass
         * source.mObstruction.flObstructionLFRatio;
     auto gainhf_mb = gsl::narrow_cast<float>(source.mObstruction.lObstruction);
 
-    for(const auto i : std::views::iota(0_uz, std::size_t{EAX_MAX_FXSLOTS}))
+    for(const auto i : std::views::iota(std::uint8_t{0}, std::uint8_t{EAX_MAX_FXSLOTS}))
     {
         if(!mEaxActiveFxSlots.test(i))
             continue;
@@ -4634,8 +4643,7 @@ auto al::Source::eax_create_direct_filter_param() const noexcept -> EaxAlLowPass
         if(!(fx_slot_eax.ulFlags&EAXFXSLOTFLAGS_ENVIRONMENT))
             continue;
 
-        if(mEaxPrimaryFxSlotId.value_or(-1) == fx_slot.eax_get_index()
-            && source.mOcclusion.lOcclusion != 0)
+        if(mEaxPrimaryFxSlotId == fx_slot.eax_get_index() && source.mOcclusion.lOcclusion != 0)
         {
             gain_mb += eax_calculate_dst_occlusion_mb(source.mOcclusion.lOcclusion,
                 source.mOcclusion.flOcclusionDirectRatio, source.mOcclusion.flOcclusionLFRatio);
@@ -4692,7 +4700,7 @@ auto al::Source::eax_create_room_filter_param(const al::EffectSlot &fx_slot,
             + gsl::narrow_cast<float>(send.mExclusion.lExclusion);
 
         const auto &source = mEax.source;
-        if(mEaxPrimaryFxSlotId.value_or(-1) == fx_slot.eax_get_index())
+        if(mEaxPrimaryFxSlotId == fx_slot.eax_get_index())
         {
             gain_mb += eax_calculate_dst_occlusion_mb(source.mOcclusion.lOcclusion,
                 source.mOcclusion.flOcclusionRoomRatio, source.mOcclusion.flOcclusionLFRatio);
@@ -4729,7 +4737,7 @@ void al::Source::eax_update_direct_filter()
 
 void al::Source::eax_update_room_filters()
 {
-    for(const auto i : std::views::iota(0_uz, std::size_t{EAX_MAX_FXSLOTS}))
+    for(const auto i : std::views::iota(std::uint8_t{0}, std::uint8_t{EAX_MAX_FXSLOTS}))
     {
         if(!mEaxActiveFxSlots.test(i))
             continue;

@@ -1,62 +1,75 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <bit>
-#include <functional>
-#include <optional>
 #include <string_view>
-#include <utility>
 
 #include "alc/alu.h"
-#include "alc/backends/base.hpp"
-#include "atomic.h"
-#include "core/async_event.h"
 #include "core/voice_change.h"
 #include "flexarray.h"
 #include "intrusive_ptr.h"
 #include "vecmat.h"
-#include "zudl.hpp"
 
 #if ALSOFT_EAX
-#include <compare>
-
 #include "al/eax/api.h"
-#include "al/eax/call.h"
-#include "al/eax/exception.h"
 #include "al/eax/globals.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.exception;
 import eax.validator;
 #else
+#include "al/eax/call.hpp"
+#include "al/eax/exception.hpp"
 #include "al/eax/validator.hpp"
 #endif
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
 import al.iface;
 import alc.context;
 import alc.device;
+import backends.base;
+import core.async_event;
+import core.logging;
 import fmtlib;
 import gsl;
-import logging;
 import numeric;
 import ringbuffer;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <functional>
+#include <optional>
+#include <utility>
+#include <variant>
+
+#include "AL/alc.h"
+#include "AL/al.h"
+#include "AL/alext.h"
+
 #include "al/auxeffectslot.h"
 #include "al/debug.h"
 #include "al/effect.h"
 #include "al/event.h"
 #include "al/listener.h"
 #include "al/source.h"
+#include "alc/backends/base.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "core/async_event.hpp"
 #include "core/logging.h"
 #include "fmt/format.h"
 #include "fmt/ranges.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
 #include "ringbuffer.hpp"
+#include "zudl.hpp"
 #endif
 
 namespace {
@@ -166,14 +179,11 @@ auto Context::Create(const gsl::not_null<intrusive_ptr<Device>> &device,
 }
 
 
-Context::Context(gsl::not_null<intrusive_ptr<Device>> const &device, ContextFlagBitset const flags)
+Context::Context(gsl::not_null<intrusive_ptr<Device>> const& device, ContextFlagBitset const flags)
     : ContextBase{*device}, mALDevice{device}, mContextFlags{flags}
     , mDebugEnabled{flags.test(ContextFlags::DebugBit)}
-    , mDebugGroups{{DebugSource::Other, 0, std::string{}}}
 {
-    /* Low-severity debug messages are disabled by default. */
-    alDebugMessageControlDirectEXT(this, AL_DONT_CARE_EXT, AL_DONT_CARE_EXT,
-        AL_DEBUG_SEVERITY_LOW_EXT, 0, nullptr, AL_FALSE);
+    mDebugGroups.emplace_back(al::debug_defaults);
 }
 
 Context::~Context()
@@ -684,12 +694,13 @@ auto Context::eax_detect_speaker_configuration() const -> eax_ulong
     {
     case DevFmtMono: return SPEAKERS_2;
     case DevFmtStereo:
-        /* Pretend 7.1 if using UHJ output, since they both provide full
-         * horizontal surround.
+        /* Pretend HEADPHONES if using UHJ or TSME output, since they provide
+         * virtual surround output like HRTF (TSME also including height).
          */
-        if(std::holds_alternative<UhjPostProcess>(mDevice.mPostProcess))
-            return SPEAKERS_7;
-        if(mDevice.mFlags.test(DeviceFlag::DirectEar))
+        if(mDevice.mFlags.test(DeviceFlag::DirectEar)
+            or std::holds_alternative<HrtfPostProcess>(mDevice.mPostProcess)
+            or std::holds_alternative<UhjPostProcess>(mDevice.mPostProcess)
+            or std::holds_alternative<TsmePostProcess>(mDevice.mPostProcess))
             return HEADPHONES;
         return SPEAKERS_2;
     case DevFmtQuad: return SPEAKERS_4;
@@ -706,13 +717,13 @@ auto Context::eax_detect_speaker_configuration() const -> eax_ulong
      */
     case DevFmtX3D71: return SPEAKERS_5;
     /* This could also be HEADPHONES, since headphones-based HRTF and Ambi3D
-     * provide full-sphere surround sound. Depends if apps are more likely to
-     * consider headphones or 7.1 for surround sound support.
+     * provide full-sphere surround sound. That depends on whether apps are
+     * more likely to consider headphones or 7.1 for with-height surround sound
+     * support.
      */
     case DevFmtAmbi3D: return SPEAKERS_7;
     }
-    ERR(EAX_PREFIX "Unexpected device channel format {:#x}.",
-        unsigned{al::to_underlying(mDevice.FmtChans)});
+    ERR(EAX_PREFIX "Unexpected device channel format {:#x}", al::to_underlying(mDevice.FmtChans));
     return HEADPHONES;
 
 #undef EAX_PREFIX

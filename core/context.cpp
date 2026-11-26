@@ -1,28 +1,34 @@
 
 #include "config.h"
 
-#include <limits>
 #include <memory>
 #include <ranges>
 #include <span>
-#include <stdexcept>
-#include <utility>
 
 #include "context.h"
 #include "effectslot.h"
 #include "voice.h"
 #include "voice_change.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import core.device;
+import core.logging;
 import gsl;
-import logging;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <limits>
+#include <stdexcept>
+#include <utility>
+
 #include "core/device.h"
 #include "core/logging.h"
 #include "gsl/gsl"
+#include "zudl.hpp"
 #endif
 
 
@@ -113,7 +119,7 @@ void ContextBase::allocVoices(size_t addcount)
             [](Voice &voice) noexcept -> Voice* { return std::addressof(voice); }).out;
 
     if(auto oldvoices = mVoices.exchange(std::move(newarray), std::memory_order_acq_rel))
-        std::ignore = mDevice.waitForMix();
+        mDevice.waitForCurrentMix();
 }
 
 

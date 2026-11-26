@@ -26,37 +26,37 @@
 
 #include "config.h"
 
-#include <algorithm>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <ranges>
 #include <span>
-#include <stdexcept>
-#include <thread>
-#include <variant>
 #include <vector>
 
 #include "sndfile.h"
 
-#include "zudl.hpp"
-
 #include "win_main_utf8.h"
 
 #if HAVE_CXXMODULES
-import alhelpers;
 import common.std;
+import openal;
+
+import alhelpers;
 import fmtlib;
 import gsl;
 import numeric;
-import openal;
 import zstring_view;
+import zudl;
 
 #else
 
+#include <algorithm>
+#include <chrono>
+#include <functional>
 #include <iostream>
+#include <stdexcept>
+#include <thread>
+#include <variant>
 
 #include "AL/al.h"
 #include "AL/alc.h"
@@ -68,6 +68,7 @@ import zstring_view;
 #include "fmt/ostream.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "zudl.hpp"
 #endif
 
 

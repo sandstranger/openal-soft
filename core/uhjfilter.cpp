@@ -3,24 +3,31 @@
 
 #include "uhjfilter.h"
 
-#include <algorithm>
 #include <complex>
-#include <functional>
 #include <iterator>
 #include <memory>
 #include <ranges>
 #include <span>
 
-#include "allpass_conv.hpp"
 #include "pffft.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
+import core.allpass_conv;
 import gsl;
 import phase_shifter;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <functional>
+
+#include "core/allpass_conv.hpp"
 #include "gsl/gsl"
 #include "phase_shifter.hpp"
+#include "zudl.hpp"
 #endif
 
 /* UHJ is primarily defined in terms of classical B-Format. In particular,

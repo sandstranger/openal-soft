@@ -1,32 +1,33 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <memory>
-#include <mutex>
-#include <optional>
 #include <ranges>
 #include <string_view>
-#include <tuple>
 #include <unordered_map>
 
-#include "opthelpers.h"
-#include "zudl.hpp"
-
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+#include "openal_apientry.h"
+
 import alsoft.router;
 import alstring;
 import gsl;
-import openal;
-
-#include "openal_apientry.h"
+import opthelpers;
+import zudl;
 
 #else
+
+#include <algorithm>
+#include <array>
+#include <mutex>
+#include <optional>
+#include <tuple>
 
 #include "AL/alc.h"
 #include "AL/al.h"
@@ -34,7 +35,9 @@ import openal;
 
 #include "alstring.h"
 #include "gsl/gsl"
+#include "opthelpers.hpp"
 #include "router.h"
+#include "zudl.hpp"
 #endif
 
 

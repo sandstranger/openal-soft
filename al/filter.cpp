@@ -20,45 +20,52 @@
 
 #include "config.h"
 
-#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
-#include <mutex>
-#include <new>
 #include <ranges>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 #include "almalloc.h"
-#include "core/except.h"
 #include "direct_defs.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 #include "openal_apientry.h"
 
 import al.iface;
 import alc.context;
 import alc.device;
+import core.except;
+import core.logging;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <mutex>
+#include <new>
+#include <variant>
+
 #include "AL/al.h"
 #include "AL/alext.h"
 
 #include "al/filter.h"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "core/except.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 
@@ -328,8 +335,7 @@ auto AllocFilter(al::Device& device) noexcept -> gsl::not_null<al::Filter*>
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
     ASSUME(slidx < 64);
 
-    auto filter = gsl::make_not_null(std::construct_at(
-        std::to_address(std::next(sublist->mFilters->begin(), as_signed(slidx)))));
+    auto filter = gsl::make_not_null(std::construct_at(&(*sublist->mFilters)[slidx]));
     InitFilterParams(*filter, AL_FILTER_NULL);
 
     /* Add 1 to avoid filter ID 0. */
@@ -365,7 +371,7 @@ auto LookupFilter(std::nothrow_t, al::Device const& device, ALuint const id) noe
     auto &sublist = device.FilterList[lidx];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mFilters->begin(), as_signed(slidx)));
+    return &(*sublist.mFilters)[slidx];
 }
 
 [[nodiscard]]

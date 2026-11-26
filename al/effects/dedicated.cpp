@@ -1,40 +1,29 @@
 
 #include "config.h"
 
+#if HAVE_CXXMODULES
+import common.std;
+import openal;
+
+import al.effects.handlers;
+import alc.context;
+import core.effects.base;
+import numeric;
+
+#else
+
 #include <cmath>
+#include <variant>
 
 #include "AL/al.h"
 #include "AL/alext.h"
 
-#include "effects.h"
-
-#if HAVE_CXXMODULES
-import alc.context;
-import numeric;
-#else
+#include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
+#include "core/effects/base.hpp"
 #include "numeric.hpp"
 #endif
 
-namespace {
-
-consteval auto genDefaultDialogProps() noexcept -> EffectProps
-{
-    return DedicatedProps{
-        .Target = DedicatedProps::Dialog,
-        .Gain = 1.0f};
-}
-
-consteval auto genDefaultLfeProps() noexcept -> EffectProps
-{
-    return DedicatedProps{
-        .Target = DedicatedProps::Lfe,
-        .Gain = 1.0f};
-}
-
-} // namespace
-
-constinit const EffectProps DedicatedDialogEffectProps(genDefaultDialogProps());
 
 void DedicatedDialogEffectHandler::SetParami(al::Context& context, DedicatedProps&, ALenum param, int)
 { context.throw_error(AL_INVALID_ENUM, "Invalid dedicated integer property {:#04x}", as_unsigned(param)); }
@@ -74,8 +63,6 @@ void DedicatedDialogEffectHandler::GetParamf(al::Context& context, const Dedicat
 void DedicatedDialogEffectHandler::GetParamfv(al::Context& context, const DedicatedProps &props, ALenum param, float *vals)
 { GetParamf(context, props, param, vals); }
 
-
-constinit const EffectProps DedicatedLfeEffectProps(genDefaultLfeProps());
 
 void DedicatedLfeEffectHandler::SetParami(al::Context& context, DedicatedProps&, ALenum param, int)
 { context.throw_error(AL_INVALID_ENUM, "Invalid dedicated integer property {:#04x}", as_unsigned(param)); }

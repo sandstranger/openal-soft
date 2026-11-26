@@ -1,35 +1,53 @@
 
 #include "config.h"
 
-#include <optional>
-#include <stdexcept>
-
-#include "AL/al.h"
-#include "AL/efx.h"
-
-#include "effects.h"
-#include "opthelpers.h"
+#include <string_view>
 
 #if ALSOFT_EAX
-#include "al/eax/effect.h"
-#include "al/eax/exception.h"
+#include "al/eax/api.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.effect;
+import eax.exception;
 import eax.validator;
+
 #else
+
+#include "al/eax/call.hpp"
+#include "al/eax/effect.hpp"
+#include "al/eax/exception.hpp"
 #include "al/eax/validator.hpp"
 #endif
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
+import al.effects.handlers;
 import alc.context;
 import format;
+import core.effects.base;
 import gsl;
 import numeric;
+import opthelpers;
+
 #else
+
+#include <optional>
+#include <stdexcept>
+#include <variant>
+
+#include "AL/al.h"
+#include "AL/efx.h"
+
+#include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
 #include "alformat.hpp"
+#include "core/effects/base.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #endif
 
 
@@ -137,22 +155,7 @@ constexpr ALenum EnumFromWaveform(VMorpherWaveform type)
         al::to_underlying(type))};
 }
 
-consteval auto genDefaultProps() noexcept -> EffectProps
-{
-    /* NOLINTBEGIN(bugprone-unchecked-optional-access) */
-    return VmorpherProps{
-        .Rate                 = AL_VOCAL_MORPHER_DEFAULT_RATE,
-        .PhonemeA             = PhenomeFromEnum(AL_VOCAL_MORPHER_DEFAULT_PHONEMEA).value(),
-        .PhonemeB             = PhenomeFromEnum(AL_VOCAL_MORPHER_DEFAULT_PHONEMEB).value(),
-        .PhonemeACoarseTuning = AL_VOCAL_MORPHER_DEFAULT_PHONEMEA_COARSE_TUNING,
-        .PhonemeBCoarseTuning = AL_VOCAL_MORPHER_DEFAULT_PHONEMEB_COARSE_TUNING,
-        .Waveform             = WaveformFromEmum(AL_VOCAL_MORPHER_DEFAULT_WAVEFORM).value()};
-    /* NOLINTEND(bugprone-unchecked-optional-access) */
-}
-
 } // namespace
-
-constinit const EffectProps VmorpherEffectProps(genDefaultProps());
 
 void VmorpherEffectHandler::SetParami(al::Context& context, VmorpherProps &props, ALenum param, int val)
 {

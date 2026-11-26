@@ -28,126 +28,49 @@
 #include <windows.h>
 #endif
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
 #include <bitset>
 #include <cctype>
-#include <chrono>
 #include <climits>
-#include <cmath>
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <exception>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <memory>
-#include <mutex>
-#include <new>
-#include <numbers>
-#include <optional>
 #include <ranges>
-#include <source_location>
 #include <span>
-#include <stdexcept>
-#include <string>
 #include <string_view>
-#include <tuple>
-#include <utility>
 #include <vector>
 
+#include "alc/effects/base.h"
 #include "alc/events.h"
 #include "alconfig.h"
 #include "alu.h"
-#include "atomic.h"
 #include "core/ambidefs.h"
 #include "core/bformatdec.h"
 #include "core/bs2b.h"
 #include "core/cpu_caps.h"
-#include "core/effects/base.h"
-#include "core/effectslot.h"
-#include "core/except.h"
 #include "core/filters/nfc.h"
 #include "core/fpu_ctrl.h"
 #include "core/front_stablizer.h"
 #include "core/hrtf.h"
 #include "core/mastering.h"
+#include "core/mixparams.hpp"
 #include "core/tsmefilter.hpp"
 #include "core/uhjfilter.h"
 #include "core/voice_change.h"
-#include "effects/base.h"
-#include "envutils.hpp"
 #include "export_list.h"
 #include "flexarray.h"
 #include "inprogext.h"
 #include "intrusive_ptr.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
-
-#include "backends/base.hpp"
-#include "backends/null.hpp"
-#include "backends/loopback.hpp"
-#if HAVE_PIPEWIRE
-#include "backends/pipewire.hpp"
-#endif
-#if HAVE_JACK
-#include "backends/jack.hpp"
-#endif
-#if HAVE_PULSEAUDIO
-#include "backends/pulseaudio.hpp"
-#endif
-#if HAVE_ALSA
-#include "backends/alsa.hpp"
-#endif
-#if HAVE_WASAPI
-#include "backends/wasapi.hpp"
-#endif
-#if HAVE_COREAUDIO
-#include "backends/coreaudio.hpp"
-#endif
-#if HAVE_OPENSL
-#include "backends/opensl.hpp"
-#endif
-#if HAVE_OBOE
-#include "backends/oboe.hpp"
-#endif
-#if HAVE_SOLARIS
-#include "backends/solaris.hpp"
-#endif
-#if HAVE_SNDIO
-#include "backends/sndio.hpp"
-#endif
-#if HAVE_OSS
-#include "backends/oss.hpp"
-#endif
-#if HAVE_DSOUND
-#include "backends/dsound.hpp"
-#endif
-#if HAVE_WINMM
-#include "backends/winmm.hpp"
-#endif
-#if HAVE_PORTAUDIO
-#include "backends/portaudio.hpp"
-#endif
-#if HAVE_SDL3
-#include "backends/sdl3.hpp"
-#endif
-#if HAVE_SDL2
-#include "backends/sdl2.hpp"
-#endif
-#if HAVE_WAVE
-#include "backends/wave.hpp"
-#endif
 
 #if ALSOFT_EAX
 #include "al/eax/api.h"
-#include "al/eax/effect.h"
 #include "al/eax/globals.h"
 #endif
 
@@ -159,22 +82,52 @@
 #if !defined(__INTEL_COMPILER) && !defined(__clang__) && defined(__GNUC__) && __GNUC__ == 16
 #include "alc/device.h"
 #endif
+import common.std;
 import openal;
 
 import al.iface;
 import alc.context;
 import alc.device;
 import alstring;
+import atomic;
+import backends.base;
 import backends.exception;
+import core.effectslot;
+import core.except;
 import core.helpers;
+import core.logging;
 import core.voice;
+import envutils;
 import fmtlib;
 import format;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
 #include "gsl_macros.hpp"
+
+#if ALSOFT_EAX
+import eax.effect;
+#endif
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <exception>
+#include <limits>
+#include <mutex>
+#include <new>
+#include <numbers>
+#include <optional>
+#include <source_location>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <utility>
+
 #include "AL/al.h"
 #include "AL/alc.h"
 #include "AL/alext.h"
@@ -186,18 +139,28 @@ import numeric;
 #include "al/effect.h"
 #include "al/filter.h"
 #include "al/source.h"
+#include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
 #include "alstring.h"
+#include "atomic.hpp"
+#include "core/effectslot.h"
+#include "core/except.hpp"
 #include "core/helpers.hpp"
 #include "core/logging.h"
 #include "core/voice.h"
+#include "envutils.hpp"
 #include "fmt/format.h"
 #include "fmt/ranges.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
+#if ALSOFT_EAX
+#include "al/eax/effect.hpp"
+#endif
 #endif
 
 
@@ -259,61 +222,61 @@ struct BackendInfo {
     BackendFactory& (*getFactory)();
 };
 
-std::array BackendList{
+constinit auto BackendList = std::to_array<BackendInfo>({
 #if HAVE_PIPEWIRE
-    BackendInfo{"pipewire"sv, PipeWireBackendFactory::getFactory},
+    {"pipewire"sv, PipeWireBackendFactory::getFactory},
 #endif
 #if HAVE_PULSEAUDIO
-    BackendInfo{"pulse"sv, PulseBackendFactory::getFactory},
+    {"pulse"sv, PulseBackendFactory::getFactory},
 #endif
 #if HAVE_WASAPI
-    BackendInfo{"wasapi"sv, WasapiBackendFactory::getFactory},
+    {"wasapi"sv, WasapiBackendFactory::getFactory},
 #endif
 #if HAVE_COREAUDIO
-    BackendInfo{"core"sv, CoreAudioBackendFactory::getFactory},
+    {"core"sv, CoreAudioBackendFactory::getFactory},
 #endif
 #if HAVE_OBOE
-    BackendInfo{"oboe"sv, OboeBackendFactory::getFactory},
+    {"oboe"sv, OboeBackendFactory::getFactory},
 #endif
 #if HAVE_OPENSL
-    BackendInfo{"opensl"sv, OSLBackendFactory::getFactory},
+    {"opensl"sv, OSLBackendFactory::getFactory},
 #endif
 #if HAVE_ALSA
-    BackendInfo{"alsa"sv, AlsaBackendFactory::getFactory},
+    {"alsa"sv, AlsaBackendFactory::getFactory},
 #endif
 #if HAVE_SOLARIS
-    BackendInfo{"solaris"sv, SolarisBackendFactory::getFactory},
+    {"solaris"sv, SolarisBackendFactory::getFactory},
 #endif
 #if HAVE_SNDIO
-    BackendInfo{"sndio"sv, SndIOBackendFactory::getFactory},
+    {"sndio"sv, SndIOBackendFactory::getFactory},
 #endif
 #if HAVE_OSS
-    BackendInfo{"oss"sv, OSSBackendFactory::getFactory},
+    {"oss"sv, OSSBackendFactory::getFactory},
 #endif
 #if HAVE_DSOUND
-    BackendInfo{"dsound"sv, DSoundBackendFactory::getFactory},
+    {"dsound"sv, DSoundBackendFactory::getFactory},
 #endif
 #if HAVE_WINMM
-    BackendInfo{"winmm"sv, WinMMBackendFactory::getFactory},
+    {"winmm"sv, WinMMBackendFactory::getFactory},
 #endif
 #if HAVE_PORTAUDIO
-    BackendInfo{"port"sv, PortBackendFactory::getFactory},
+    {"port"sv, PortBackendFactory::getFactory},
 #endif
 #if HAVE_SDL3
-    BackendInfo{"sdl3"sv, SDL3BackendFactory::getFactory},
+    {"sdl3"sv, SDL3BackendFactory::getFactory},
 #endif
 #if HAVE_SDL2
-    BackendInfo{"sdl2"sv, SDL2BackendFactory::getFactory},
+    {"sdl2"sv, SDL2BackendFactory::getFactory},
 #endif
 #if HAVE_JACK
-    BackendInfo{"jack"sv, JackBackendFactory::getFactory},
+    {"jack"sv, JackBackendFactory::getFactory},
 #endif
 
-    BackendInfo{"null"sv, NullBackendFactory::getFactory},
+    {"null"sv, NullBackendFactory::getFactory},
 #if HAVE_WAVE
-    BackendInfo{"wave"sv, WaveBackendFactory::getFactory},
+    {"wave"sv, WaveBackendFactory::getFactory},
 #endif
-};
+});
 
 
 [[nodiscard]] constexpr auto GetNoErrorString() noexcept { return "No Error"; }
@@ -1054,64 +1017,63 @@ auto EnumFromDevAmbi(DevAmbiScaling const scaling) -> ALCenum
  * existing ones. Based on what PipeWire does, though simplified.
  */
 constexpr auto inv_sqrt2f = gsl::narrow_cast<float>(1.0 / std::numbers::sqrt2);
-constexpr auto FrontStereo3dB = std::array{
-    InputRemixMap::TargetMix{FrontLeft, inv_sqrt2f},
-    InputRemixMap::TargetMix{FrontRight, inv_sqrt2f}
-};
-constexpr auto FrontStereo6dB = std::array{
-    InputRemixMap::TargetMix{FrontLeft, 0.5f},
-    InputRemixMap::TargetMix{FrontRight, 0.5f}
-};
-constexpr auto SideStereo3dB = std::array{
-    InputRemixMap::TargetMix{SideLeft, inv_sqrt2f},
-    InputRemixMap::TargetMix{SideRight, inv_sqrt2f}
-};
-constexpr auto BackStereo3dB = std::array{
-    InputRemixMap::TargetMix{BackLeft, inv_sqrt2f},
-    InputRemixMap::TargetMix{BackRight, inv_sqrt2f}
-};
-constexpr auto FrontLeft3dB = std::array{InputRemixMap::TargetMix{FrontLeft, inv_sqrt2f}};
-constexpr auto FrontRight3dB = std::array{InputRemixMap::TargetMix{FrontRight, inv_sqrt2f}};
-constexpr auto SideLeft0dB = std::array{InputRemixMap::TargetMix{SideLeft, 1.0f}};
-constexpr auto SideRight0dB = std::array{InputRemixMap::TargetMix{SideRight, 1.0f}};
-constexpr auto BackLeft0dB = std::array{InputRemixMap::TargetMix{BackLeft, 1.0f}};
-constexpr auto BackRight0dB = std::array{InputRemixMap::TargetMix{BackRight, 1.0f}};
-constexpr auto BackCenter3dB = std::array{InputRemixMap::TargetMix{BackCenter, inv_sqrt2f}};
+constexpr auto FrontStereo3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=FrontLeft, .mix=inv_sqrt2f}, {.channel=FrontRight, .mix=inv_sqrt2f}});
+constexpr auto FrontStereo6dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=FrontLeft, .mix=0.5f}, {.channel=FrontRight, .mix=0.5f}});
+constexpr auto SideStereo3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=SideLeft, .mix=inv_sqrt2f}, {.channel=SideRight, .mix=inv_sqrt2f}});
+constexpr auto BackStereo3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=BackLeft, .mix=inv_sqrt2f}, {.channel=BackRight, .mix=inv_sqrt2f}});
+constexpr auto FrontLeft3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=FrontLeft, .mix=inv_sqrt2f}});
+constexpr auto FrontRight3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=FrontRight, .mix=inv_sqrt2f}});
+constexpr auto SideLeft0dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=SideLeft, .mix=1.0f}});
+constexpr auto SideRight0dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=SideRight, .mix=1.0f}});
+constexpr auto BackLeft0dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=BackLeft, .mix=1.0f}});
+constexpr auto BackRight0dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=BackRight, .mix=1.0f}});
+constexpr auto BackCenter3dB = std::to_array<InputRemixMap::TargetMix>({
+    {.channel=BackCenter, .mix=inv_sqrt2f}});
 
-constexpr auto StereoDownmix = std::array{
-    InputRemixMap{FrontCenter, FrontStereo3dB},
-    InputRemixMap{SideLeft,    FrontLeft3dB},
-    InputRemixMap{SideRight,   FrontRight3dB},
-    InputRemixMap{BackLeft,    FrontLeft3dB},
-    InputRemixMap{BackRight,   FrontRight3dB},
-    InputRemixMap{BackCenter,  FrontStereo6dB},
-};
-constexpr auto QuadDownmix = std::array{
-    InputRemixMap{FrontCenter, FrontStereo3dB},
-    InputRemixMap{SideLeft,    BackLeft0dB},
-    InputRemixMap{SideRight,   BackRight0dB},
-    InputRemixMap{BackCenter,  BackStereo3dB},
-};
-constexpr auto X51Downmix = std::array{
-    InputRemixMap{BackLeft,   SideLeft0dB},
-    InputRemixMap{BackRight,  SideRight0dB},
-    InputRemixMap{BackCenter, SideStereo3dB},
-};
-constexpr auto X61Downmix = std::array{
-    InputRemixMap{BackLeft,  BackCenter3dB},
-    InputRemixMap{BackRight, BackCenter3dB},
-};
-constexpr auto X71Downmix = std::array{
-    InputRemixMap{BackCenter, BackStereo3dB},
-};
+constexpr auto StereoDownmix = std::to_array<InputRemixMap>({
+    {.channel=FrontCenter, .targets=FrontStereo3dB},
+    {.channel=SideLeft,    .targets=FrontLeft3dB},
+    {.channel=SideRight,   .targets=FrontRight3dB},
+    {.channel=BackLeft,    .targets=FrontLeft3dB},
+    {.channel=BackRight,   .targets=FrontRight3dB},
+    {.channel=BackCenter,  .targets=FrontStereo6dB},
+});
+constexpr auto QuadDownmix = std::to_array<InputRemixMap>({
+    {.channel=FrontCenter, .targets=FrontStereo3dB},
+    {.channel=SideLeft,    .targets=BackLeft0dB},
+    {.channel=SideRight,   .targets=BackRight0dB},
+    {.channel=BackCenter,  .targets=BackStereo3dB},
+});
+constexpr auto X51Downmix = std::to_array<InputRemixMap>({
+    {.channel=BackLeft,   .targets=SideLeft0dB},
+    {.channel=BackRight,  .targets=SideRight0dB},
+    {.channel=BackCenter, .targets=SideStereo3dB},
+});
+constexpr auto X61Downmix = std::to_array<InputRemixMap>({
+    {.channel=BackLeft,  .targets=BackCenter3dB},
+    {.channel=BackRight, .targets=BackCenter3dB},
+});
+constexpr auto X71Downmix = std::to_array<InputRemixMap>({
+    {.channel=BackCenter, .targets=BackStereo3dB},
+});
 
 
 auto CreateDeviceLimiter(al::Device const& device, float const threshold)
     -> std::unique_ptr<Compressor>
 {
-    constexpr auto flags = Compressor::FlagBits{}.set(Compressor::Flags::AutoKnee)
-        .set(Compressor::Flags::AutoAttack).set(Compressor::Flags::AutoRelease)
-        .set(Compressor::Flags::AutoPostGain).set(Compressor::Flags::AutoDeclip);
+    auto constexpr flags = Compressor::FlagBits{Compressor::Flags::AutoKnee,
+        Compressor::Flags::AutoAttack, Compressor::Flags::AutoRelease,
+        Compressor::Flags::AutoPostGain, Compressor::Flags::AutoDeclip};
 
     return Compressor::Create({
         .NumChans = gsl::narrow<std::uint32_t>(device.RealOut.Buffer.size()),
@@ -2940,7 +2902,7 @@ try {
          * to finish before deleting the old array.
          */
         auto prevarray = dev->mContexts.exchange(std::move(newarray));
-        std::ignore = dev->waitForMix();
+        dev->waitForCurrentMix();
     }
     statelock.unlock();
 
@@ -3238,7 +3200,7 @@ ALC_API auto ALC_APIENTRY alcCloseDevice(ALCdevice *device) noexcept -> ALCboole
     }
 
     auto prevarray = dev->mContexts.exchange(al::Device::ContextArray::Create(0));
-    std::ignore = dev->waitForMix();
+    dev->waitForCurrentMix();
 
     auto orphanctxs = std::vector<ContextRef>{};
     std::ranges::for_each(*prevarray, [&orphanctxs](ContextBase *ctx)

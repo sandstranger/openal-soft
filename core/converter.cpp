@@ -1,31 +1,44 @@
 
 #include "config.h"
 
-#include "converter.h"
-
-#include <algorithm>
 #include <bit>
 #include <climits>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <ranges>
 #include <span>
 
+#include "core/bufferline.h"
+#include "core/devformat.h"
+#include "core/resampler_limits.hpp"
+#include "flexarray.h"
 #include "fpu_ctrl.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
+import core.converter;
 import core.device;
+import core.mixer.defs;
 import gsl;
 import numeric;
+import opthelpers;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/converter.hpp"
 #include "core/devfmttraits.hpp"
+#include "core/mixer/defs.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 

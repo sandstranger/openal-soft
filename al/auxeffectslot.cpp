@@ -20,17 +20,12 @@
 
 #include "config.h"
 
-#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <iterator>
 #include <memory>
-#include <mutex>
-#include <new>
 #include <ranges>
 #include <span>
-#include <stdexcept>
-#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -38,38 +33,52 @@
 #include "alc/effects/base.h"
 #include "alc/inprogext.h"
 #include "almalloc.h"
-#include "atomic.h"
-#include "core/except.h"
 #include "core/fpu_ctrl.h"
 #include "direct_defs.h"
 #include "flexarray.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
+#include "intrusive_ptr.h"
 
 #if ALSOFT_EAX
 #include "eax/api.h"
-#include "eax/call.h"
-#include "eax/effect.h"
-#include "eax/exception.h"
 #include "eax/fx_slot_index.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.effect;
+import eax.exception;
 import eax.validator;
 #else
+#include "al/eax/call.hpp"
+#include "eax/effect.hpp"
+#include "eax/exception.hpp"
 #include "eax/validator.hpp"
 #endif
 #endif
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 
 import al.iface;
 import alc.context;
 import alc.device;
+import atomic;
+import core.effects.base;
+import core.except;
+import core.logging;
 import format;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <mutex>
+#include <new>
+#include <stdexcept>
+#include <tuple>
+
 #include "AL/al.h"
 #include "AL/alext.h"
 #include "AL/efx.h"
@@ -80,9 +89,14 @@ import numeric;
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
+#include "atomic.hpp"
+#include "core/effects/base.hpp"
+#include "core/except.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 namespace {
@@ -127,7 +141,7 @@ auto LookupEffectSlot(std::nothrow_t, al::Context const& context, ALuint const i
     auto &sublist = context.mEffectSlotList[lidx];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mEffectSlots->begin(), as_signed(slidx)));
+    return &(*sublist.mEffectSlots)[slidx];
 }
 
 [[nodiscard]]
@@ -150,7 +164,7 @@ auto LookupEffect(std::nothrow_t, al::Device const& device, ALuint const id) noe
     auto &sublist = device.EffectList[lidx];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mEffects->begin(), as_signed(slidx)));
+    return &(*sublist.mEffects)[slidx];
 }
 
 [[nodiscard]]
@@ -173,7 +187,7 @@ auto LookupBuffer(std::nothrow_t, al::Device const& device, ALuint const id) noe
     auto &sublist = device.BufferList[lidx];
     if((sublist.mFreeMask & (std::uint64_t{1} << slidx)) != 0) [[unlikely]]
         return nullptr;
-    return std::to_address(std::next(sublist.mBuffers->begin(), as_signed(slidx)));
+    return &(*sublist.mBuffers)[slidx];
 }
 
 [[nodiscard]]
@@ -223,7 +237,7 @@ void AddActiveEffectSlots(std::span<gsl::not_null<al::EffectSlot*> const> const 
 
     auto oldarray = context.mActiveAuxSlots.exchange(std::move(newarray),
         std::memory_order_acq_rel);
-    std::ignore = context.mDevice.waitForMix();
+    context.mDevice.waitForCurrentMix();
 }
 
 void RemoveActiveEffectSlots(std::span<gsl::not_null<al::EffectSlot*> const> const auxslots,
@@ -247,7 +261,7 @@ void RemoveActiveEffectSlots(std::span<gsl::not_null<al::EffectSlot*> const> con
 
     auto oldarray = context.mActiveAuxSlots.exchange(std::move(newarray),
         std::memory_order_acq_rel);
-    std::ignore = context.mDevice.waitForMix();
+    context.mDevice.waitForCurrentMix();
 }
 
 
@@ -312,8 +326,8 @@ auto AllocEffectSlot(al::Context& context) -> gsl::not_null<al::EffectSlot*>
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
     ASSUME(slidx < 64);
 
-    auto const slot = gsl::make_not_null(std::construct_at(
-        std::to_address(std::next(sublist->mEffectSlots->begin(), as_signed(slidx))), context));
+    auto const slot = gsl::make_not_null(std::construct_at(&(*sublist->mEffectSlots)[slidx],
+        context));
     aluInitEffectPanning(slot->mSlot, &context);
 
     /* Add 1 to avoid ID 0. */
@@ -1366,10 +1380,9 @@ void al::EffectSlot::eax5_fx_slot_set_all(const EaxCall& call)
 
 auto al::EffectSlot::eax_fx_slot_should_update_sources() const noexcept -> bool
 {
-    static constexpr auto dirty_bits = al::bitset<EaxEffectSlotDirtyBit>{}
-        .set(EaxEffectSlotDirtyBit::Occlusion)
-        .set(EaxEffectSlotDirtyBit::OcclusionLfRatio)
-        .set(EaxEffectSlotDirtyBit::Flags);
+    static auto constexpr dirty_bits = al::bitset<EaxEffectSlotDirtyBit>{
+        EaxEffectSlotDirtyBit::Occlusion, EaxEffectSlotDirtyBit::OcclusionLfRatio,
+        EaxEffectSlotDirtyBit::Flags};
     return (mEaxDf & dirty_bits).any();
 }
 

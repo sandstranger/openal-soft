@@ -20,35 +20,24 @@
 
 #include "config.h"
 
-#include "pipewire.hpp"
-
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
-#include <cmath>
 #include <concepts>
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <cerrno>
-#include <chrono>
 #include <ctime>
-#include <functional>
 #include <iterator>
 #include <memory>
-#include <mutex>
-#include <optional>
 #include <span>
 #include <string_view>
-#include <thread>
-#include <tuple>
-#include <utility>
+#include <vector>
 
 #include "alc/alconfig.h"
+#include "alc/events.h"
 #include "dlopennote.h"
 #include "dynload.h"
-#include "opthelpers.h"
 #include "pragmadefs.h"
 
 /* Ignore warnings caused by PipeWire headers (lots in standard C++ mode). GCC
@@ -127,20 +116,38 @@ constexpr auto PwIdAny = PW_ID_ANY;
 DIAGNOSTIC_POP;
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import alstring;
+import backends.base;
 import backends.exception;
 import core.device;
 import core.helpers;
+import core.logging;
 import filesystem;
 import fmtlib;
 import format;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
 import ringbuffer;
 import spanstream;
 import zstring_view;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <tuple>
+#include <utility>
+
+#include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
 #include "alformat.hpp"
 #include "alformatzsv.hpp"
@@ -153,6 +160,7 @@ import zstring_view;
 #include "fmt/ranges.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "ringbuffer.hpp"
 #include "spanstream.hpp"
 #include "zstring_view.hpp"

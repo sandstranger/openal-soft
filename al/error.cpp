@@ -27,29 +27,33 @@
 #include <csignal>
 #include <cstdarg>
 #include <cstdlib>
-#include <functional>
-#include <optional>
-#include <string>
 #include <string_view>
-#include <utility>
 
 #include "alc/alconfig.h"
-#include "core/except.h"
 #include "direct_defs.h"
-#include "envutils.hpp"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 #include "openal_apientry.h"
 
 import al.iface;
 import alc.context;
+import core.except;
+import core.logging;
+import envutils;
 import format;
 import gsl;
-import logging;
 import numeric;
+import zudl;
+
 #else
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <utility>
+
 #include "AL/al.h"
 #include "AL/alc.h"
 #include "AL/alext.h"
@@ -57,9 +61,12 @@ import numeric;
 #include "al/debug.h"
 #include "alc/context.hpp"
 #include "alformat.hpp"
+#include "core/except.hpp"
 #include "core/logging.h"
+#include "envutils.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "zudl.hpp"
 #endif
 
 

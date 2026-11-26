@@ -23,41 +23,27 @@
 
 #include "alu.h"
 
-#include <algorithm>
-#include <array>
 #include <atomic>
-#include <chrono>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <memory>
-#include <numbers>
-#include <optional>
 #include <span>
-#include <string>
 #include <string_view>
-#include <utility>
-#include <variant>
 
-#include "atomic.h"
-#include "core/async_event.h"
 #include "core/bformatdec.h"
 #include "core/bs2b.h"
 #include "core/bsinc_defs.h"
 #include "core/bufferline.h"
 #include "core/cpu_caps.h"
-#include "core/effects/base.h"
 #include "core/filters/biquad.h"
 #include "core/filters/nfc.h"
 #include "core/fpu_ctrl.h"
 #include "core/hrtf.h"
 #include "core/mastering.h"
 #include "core/mixer.h"
-#include "core/mixer/defs.h"
 #include "core/mixer/hrtfdefs.h"
 #include "core/mixparams.hpp"
 #include "core/resampler_limits.hpp"
@@ -65,44 +51,70 @@
 #include "core/uhjfilter.h"
 #include "core/voice_change.h"
 #include "core/front_stablizer.h"
-#include "envutils.hpp"
 #include "intrusive_ptr.h"
-#include "opthelpers.h"
 #include "vecmat.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import alstring;
-import bsinc_tables;
+import atomic;
 import cemath;
 import core.ambi_utils;
+import core.async_event;
+import core.bsinc_tables;
 import core.buffer_storage;
 import core.context;
+import core.cubic_tables;
 import core.device;
+import core.effects.base;
 import core.effectslot;
+import core.hrtfstore;
+import core.mixer.defs;
 import core.voice;
-import cubic_tables;
+import envutils;
 import format;
 import gsl;
-import hrtfstore;
 import numeric;
+import opthelpers;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+
 #include "alformat.hpp"
 #include "alstring.h"
+#include "atomic.hpp"
 #include "cemath.hpp"
 #include "core/ambi_utils.hpp"
+#include "core/async_event.hpp"
 #include "core/bsinc_tables.hpp"
 #include "core/context.h"
 #include "core/cubic_tables.hpp"
 #include "core/buffer_storage.h"
 #include "core/device.h"
 #include "core/devfmttraits.hpp"
+#include "core/effects/base.hpp"
 #include "core/effectslot.h"
 #include "core/hrtfstore.hpp"
+#include "core/mixer/defs.hpp"
 #include "core/voice.h"
+#include "envutils.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 

@@ -1,48 +1,49 @@
 
 #include "config.h"
 
-#include <cmath>
 #include <cstdlib>
-
-#include "AL/efx.h"
-
-#include "effects.h"
+#include <string_view>
 
 #if ALSOFT_EAX
-#include "al/eax/effect.h"
-#include "al/eax/exception.h"
+#include "al/eax/api.h"
 #if HAVE_CXXMODULES
+import eax.call;
+import eax.effect;
+import eax.exception;
 import eax.validator;
+
 #else
+
+#include "al/eax/call.hpp"
+#include "al/eax/effect.hpp"
+#include "al/eax/exception.hpp"
 #include "al/eax/validator.hpp"
 #endif
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
+import al.effects.handlers;
 import alc.context;
+import core.effects.base;
 import gsl;
 import numeric;
+
 #else
+
+#include <variant>
+
+#include "AL/efx.h"
+
+#include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
+#include "core/effects/base.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
 #endif
 
-
-namespace {
-
-consteval auto genDefaultProps() noexcept -> EffectProps
-{
-    return AutowahProps{
-        .AttackTime = AL_AUTOWAH_DEFAULT_ATTACK_TIME,
-        .ReleaseTime = AL_AUTOWAH_DEFAULT_RELEASE_TIME,
-        .Resonance = AL_AUTOWAH_DEFAULT_RESONANCE,
-        .PeakGain = AL_AUTOWAH_DEFAULT_PEAK_GAIN};
-}
-
-} // namespace
-
-constinit const EffectProps AutowahEffectProps(genDefaultProps());
 
 void AutowahEffectHandler::SetParami(al::Context& context, AutowahProps&, ALenum param, int)
 { context.throw_error(AL_INVALID_ENUM, "Invalid autowah integer property {:#04x}", as_unsigned(param)); }

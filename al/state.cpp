@@ -22,26 +22,15 @@
 
 #include "version.h"
 
-#include <array>
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <mutex>
-#include <optional>
-#include <stdexcept>
-#include <string>
-#include <utility>
 
 #include "alc/alu.h"
 #include "alc/inprogext.h"
-#include "atomic.h"
-#include "core/mixer/defs.h"
 #include "direct_defs.h"
-#include "envutils.hpp"
 #include "intrusive_ptr.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if ALSOFT_EAX
 #include "eax/alapi.hpp"
@@ -49,17 +38,32 @@
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 
 import al.iface;
 import alc.context;
 import alc.device;
+import atomic;
+import core.logging;
+import core.mixer.defs;
 import core.voice;
+import envutils;
 import format;
 import gsl;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
+
 #else
+
+#include <array>
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
 #include "AL/al.h"
 #include "AL/alc.h"
 #include "AL/alext.h"
@@ -69,10 +73,15 @@ import numeric;
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
+#include "atomic.hpp"
 #include "core/logging.h"
+#include "core/mixer/defs.hpp"
 #include "core/voice.h"
+#include "envutils.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 

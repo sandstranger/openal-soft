@@ -2,54 +2,67 @@
 #include "config.h"
 #include "config_simd.h"
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
-#include <limits>
 #include <memory>
-#include <optional>
 #include <ranges>
 #include <span>
-#include <utility>
 #include <vector>
 
-#include "async_event.h"
-#include "context.h"
+#include "core/storage_formats.h"
 #include "cpu_caps.h"
 #include "filters/biquad.h"
 #include "filters/nfc.h"
 #include "filters/splitter.h"
-#include "fmt_traits.h"
 #include "mixer.h"
-#include "mixer/defs.h"
 #include "mixer/hrtfdefs.h"
 #include "opthelper_macros.hpp"
 #include "resampler_limits.hpp"
 #include "uhjfilter.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import alstring;
 import core.ambi_utils;
+import core.async_event;
 import core.buffer_storage;
+import core.context;
 import core.device;
+import core.fmt_traits;
+import core.logging;
+import core.mixer.defs;
 import core.voice;
 import gsl;
-import logging;
 import numeric;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <limits>
+#include <optional>
+#include <utility>
+#include <variant>
+
 #include "alstring.h"
 #include "core/ambi_utils.hpp"
+#include "core/async_event.hpp"
 #include "core/buffer_storage.h"
+#include "core/context.h"
 #include "core/device.h"
+#include "core/fmt_traits.hpp"
 #include "core/logging.h"
+#include "core/mixer/defs.hpp"
 #include "core/voice.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "zudl.hpp"
 #endif
 
 
@@ -1280,7 +1293,7 @@ void Voice::prepare(DeviceBase *device)
         -> std::pair<std::unique_ptr<DecoderBase>, unsigned>
     {
         using decoder_t = T::decoder_t;
-        return {std::make_unique<decoder_t>(), decoder_t::sInputPadding};
+        return {std::make_unique<decoder_t>(), unsigned{decoder_t::sInputPadding}};
     };
     if(mFmtChannels == FmtSuperStereo)
     {

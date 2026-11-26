@@ -3,17 +3,22 @@
 
 #include "polyphase_resampler.h"
 
+#include <ranges>
+
+#if HAVE_CXXMODULES
+import common.std;
+
+import gsl;
+import numeric;
+
+#else
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <ranges>
 #include <stdexcept>
 #include <tuple>
 
-#if HAVE_CXXMODULES
-import gsl;
-import numeric;
-#else
 #include "gsl/gsl"
 #include "numeric.hpp"
 #endif

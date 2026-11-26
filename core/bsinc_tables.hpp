@@ -88,7 +88,7 @@ constexpr auto Kaiser(double const beta, double const k, double const besseli_0_
 {
     if(!(k >= -1.0 && k <= 1.0))
         return 0.0;
-    return ce::cyl_bessel_i(0, beta * sqrt(1.0 - k*k)) / besseli_0_beta;
+    return ce::cyl_bessel_i(0, beta * ce::sqrt(1.0 - k*k)) / besseli_0_beta;
 }
 
 /* Calculates the (normalized frequency) transition width of the Kaiser window.
@@ -156,28 +156,22 @@ inline constexpr auto bsinc24_hdr = BSincHeader{60, 23, 2};
 inline constexpr auto bsinc48_hdr = BSincHeader{80, 47, 1};
 
 
-template<const BSincHeader &hdr>
+template<BSincHeader const& hdr>
 struct BSincFilterArray {
-    static constexpr auto BSincPointsMax = (hdr.m[0]+3_uz) & ~3_uz;
+    static constexpr auto BSincPointsMax = (hdr.m[0] + std::size_t{3}) & ~std::size_t{3};
     static constexpr auto besseli_0_beta = ce::cyl_bessel_i(0, hdr.beta);
     static_assert(BSincPointsMax <= MaxResamplerPadding, "MaxResamplerPadding is too small");
 
     alignas(16) std::array<float, hdr.total_size> mTable{};
 
-    /* This could be made constexpr/consteval with constexpr-capable sin and
-     * sqrt functions, which we can suitably make. However, the size of the
-     * filter tables not only requires significantly increasing the constexpr
-     * step limit, compilation takes *minutes*, at least with Clang (GCC just
-     * gives up on it without a reason after about a minute of compiling, only
-     * saying it's not constexpr). Pretty absurd since it's instantaneous at
-     * runtime. Would be better to just compile the darn functions with
-     * optimizations and then execute the compiled code, but we can't easily do
-     * that as a pre-compile step with cross-compiling.
-     *
-     * Avoiding our strict number types and using less accurate math functions
-     * can help a bit, but even ignoring the potential quality issues, the
-     * speed improvement isn't enough to make it viable. I don't know how else
-     * to make this more efficient to make the resamplers constexpr.
+    /* This could be made constexpr/consteval. However, the size of the filter
+     * tables not only requires significantly increasing the constexpr step
+     * limit, compilation takes *minutes*, at least with Clang. GCC just gives
+     * up on it without a reason after about a minute of compiling, only saying
+     * it's not constexpr. Pretty absurd since it's instantaneous at runtime.
+     * Would be better to just compile the darn functions with optimizations
+     * and then execute the compiled code, but we can't easily do that as a
+     * pre-compile step with cross-compiling.
      */
     BSincFilterArray() noexcept
     {

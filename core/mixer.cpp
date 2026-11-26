@@ -3,20 +3,25 @@
 
 #include "mixer.h"
 
+#include "mixparams.hpp"
+
+#if HAVE_CXXMODULES
+import common.std;
+
+import core.ambi_utils;
+import core.device;
+import core.mixer.defs;
+
+#else
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <utility>
 
-#include "mixer/defs.h"
-#include "mixparams.hpp"
-
-#if HAVE_CXXMODULES
-import core.ambi_utils;
-import core.device;
-#else
 #include "core/ambi_utils.hpp"
 #include "core/device.h"
+#include "core/mixer/defs.hpp"
 #endif
 
 [[nodiscard]]

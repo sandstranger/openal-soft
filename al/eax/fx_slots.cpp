@@ -2,10 +2,17 @@
 
 #include "fx_slots.h"
 
+#if HAVE_CXXMODULES
+import common.std;
+
+import eax.exception;
+
+#else
+
 #include <array>
 
-#include "exception.h"
-
+#include "al/eax/exception.hpp"
+#endif
 
 namespace {
 

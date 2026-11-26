@@ -20,38 +20,48 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <bit>
-#include <cmath>
 #include <complex>
 #include <cstdint>
-#include <numbers>
 #include <ranges>
 #include <span>
-#include <variant>
 
 #include "alc/effects/base.h"
 #include "core/bufferline.h"
-#include "core/effects/base.h"
-#include "core/effectslot.h"
 #include "core/mixer.h"
-#include "core/mixer/defs.h"
+#include "core/mixparams.hpp"
 #include "intrusive_ptr.h"
 #include "pffft.h"
 #include "vector.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import core.ambi_utils;
 import core.device;
+import core.effects.base;
+import core.effectslot;
+import core.mixer.defs;
 import numeric;
 import window.hann;
+import zudl;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numbers>
+#include <variant>
+
 #include "core/ambi_utils.hpp"
 #include "core/device.h"
+#include "core/effects/base.hpp"
+#include "core/effectslot.h"
+#include "core/mixer/defs.hpp"
 #include "hann_window.hpp"
 #include "numeric.hpp"
+#include "zudl.hpp"
 #endif
 
 struct BufferStorage;

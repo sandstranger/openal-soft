@@ -1,43 +1,51 @@
 
 #include "config.h"
 
-#include <algorithm>
 #include <atomic>
-#include <exception>
-#include <mutex>
-#include <optional>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
-#include <thread>
-#include <tuple>
-#include <variant>
 
-#include "atomic.h"
-#include "core/async_event.h"
-#include "core/effects/base.h"
-#include "core/except.h"
 #include "direct_defs.h"
 #include "intrusive_ptr.h"
 
 #if HAVE_CXXMODULES
+import common.std;
 import openal;
 #include "openal_apientry.h"
 
 import al.iface;
 import alc.context;
+import atomic;
+import core.async_event;
+import core.effects.base;
+import core.except;
+import core.logging;
 import format;
 import gsl;
-import logging;
 import numeric;
+
 #else
+
+#include <algorithm>
+#include <exception>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <tuple>
+#include <variant>
+
 #include "AL/al.h"
 #include "AL/alext.h"
 
 #include "al/event.h"
 #include "alc/context.hpp"
 #include "alformat.hpp"
+#include "atomic.hpp"
+#include "core/async_event.hpp"
+#include "core/effects/base.hpp"
+#include "core/except.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
 #include "numeric.hpp"

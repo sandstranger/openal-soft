@@ -1,42 +1,43 @@
 
 #include "config.h"
 
-#if !HAVE_CXXMODULES
-#include "router.h"
-#endif
-
 #include <windows.h>
 #include <winnt.h>
 
-#include <algorithm>
-#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <ranges>
-#include <string>
 #include <string_view>
 #include <vector>
-
-#include "envutils.hpp"
-#include "opthelpers.h"
 
 #include "version.h"
 
 #if HAVE_CXXMODULES
-import alsoft.router;
-import alstring;
-import filesystem;
-import gsl;
+import common.std;
 import openal.alc;
 
+import alsoft.router;
+import alstring;
+import envutils;
+import filesystem;
+import gsl;
+import opthelpers;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <string>
 
 #include "AL/alc.h"
 
 #include "alstring.h"
+#include "envutils.hpp"
 #include "filesystem.h"
 #include "gsl/gsl"
+#include "opthelpers.hpp"
+#include "router.h"
 #endif
 
 namespace {

@@ -1,35 +1,44 @@
 
 #include "config.h"
 
-#include "AL/al.h"
-#include "AL/efx.h"
-
-#include "effects.h"
+#include <string_view>
 
 #if ALSOFT_EAX
-#include "al/eax/effect.h"
-#include "al/eax/exception.h"
+#if HAVE_CXXMODULES
+import eax.call;
+import eax.effect;
+import eax.exception;
+
+#else
+
+#include "al/eax/call.hpp"
+#include "al/eax/effect.hpp"
+#include "al/eax/exception.hpp"
+#endif
 #endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
+import al.effects.handlers;
 import alc.context;
+import core.effects.base;
 import numeric;
+
 #else
+
+#include <variant>
+
+#include "AL/al.h"
+#include "AL/efx.h"
+
+#include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
+#include "core/effects/base.hpp"
 #include "numeric.hpp"
 #endif
 
-
-namespace {
-
-consteval auto genDefaultProps() noexcept -> EffectProps
-{
-    return std::monostate{};
-}
-
-} // namespace
-
-constinit const EffectProps NullEffectProps(genDefaultProps());
 
 void NullEffectHandler::SetParami(al::Context& context, std::monostate& /*props*/, ALenum param, int /*val*/)
 {

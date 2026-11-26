@@ -4,36 +4,21 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
-#include <chrono>
-#include <cmath>
-#include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
-#include <functional>
 #include <future>
-#include <iostream>
 #include <memory>
-#include <mutex>
-#include <numbers>
 #include <ranges>
 #include <ratio>
 #include <span>
-#include <string>
 #include <string_view>
-#include <thread>
-#include <utility>
-#include <variant>
 #include <vector>
 
-#include "opthelpers.h"
 #include "pragmadefs.h"
-#include "zudl.hpp"
 
 DIAGNOSTIC_PUSH
 std_pragma("GCC diagnostic ignored \"-Wconversion\"")
@@ -64,19 +49,38 @@ struct SwsContext;
 #include "SDL3/SDL_video.h"
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
 import alhelpers;
 import alstring;
 import fmtlib;
 import gsl;
 import inout_ptr;
 import numeric;
-import openal;
+import opthelpers;
 import zstring_view;
+import zudl;
+#include "opthelper_macros.hpp"
 
 /* AL_APIENTRY is needed, but not exported from the module. */
 #include "openal_apientry.h"
 
 #else
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <functional>
+#include <iostream>
+#include <mutex>
+#include <numbers>
+#include <string>
+#include <thread>
+#include <utility>
+#include <variant>
 
 #include "AL/al.h"
 #include "AL/alc.h"
@@ -90,6 +94,8 @@ import zstring_view;
 #include "gsl/gsl"
 #include "inout_ptr.hpp"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 

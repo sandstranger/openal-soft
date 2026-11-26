@@ -24,21 +24,27 @@
 #include <emmintrin.h>
 #include <smmintrin.h>
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <span>
-#include <variant>
 
 #include "core/cubic_defs.h"
 #include "core/resampler_limits.hpp"
-#include "defs.h"
 #include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
+import core.mixer.defs;
 import gsl;
 import numeric;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <variant>
+
+#include "core/mixer/defs.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
 #endif
@@ -54,7 +60,7 @@ constexpr auto CubicPhaseDiffBits = unsigned{MixerFracBits - CubicPhaseBits};
 constexpr auto CubicPhaseDiffOne = 1u << CubicPhaseDiffBits;
 constexpr auto CubicPhaseDiffMask = CubicPhaseDiffOne - 1u;
 
-force_inline auto vmadd(__m128 const x, __m128 const y, __m128 const z) noexcept -> __m128
+FORCE_INLINE auto vmadd(__m128 const x, __m128 const y, __m128 const z) noexcept -> __m128
 { return _mm_add_ps(x, _mm_mul_ps(y, z)); }
 
 } // namespace

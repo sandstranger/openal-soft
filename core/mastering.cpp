@@ -3,10 +3,7 @@
 
 #include "mastering.h"
 
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
-#include <functional>
 #include <limits>
 #include <memory>
 #include <ranges>
@@ -15,8 +12,16 @@
 #include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import numeric;
+
 #else
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
 #include "numeric.hpp"
 #endif
 

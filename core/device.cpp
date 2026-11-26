@@ -10,9 +10,11 @@
 #if HAVE_CXXMODULES
 import core.context;
 import core.device;
+import core.hrtfstore;
 import gsl;
-import hrtfstore;
+
 #else
+
 #include "core/context.h"
 #include "core/device.h"
 #include "core/hrtfstore.hpp"
@@ -45,7 +47,7 @@ auto DeviceBase::removeContext(ContextBase *context) -> std::size_t
          * to finish before deleting the old array.
          */
         auto prevarray = mContexts.exchange(std::move(newarray));
-        std::ignore = waitForMix();
+        waitForCurrentMix();
 
         return newsize;
     }

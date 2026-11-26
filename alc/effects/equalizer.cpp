@@ -20,30 +20,38 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
-#include <functional>
 #include <ranges>
 #include <span>
-#include <variant>
 
 #include "alc/effects/base.h"
 #include "core/ambidefs.h"
 #include "core/bufferline.h"
-#include "core/effects/base.h"
-#include "core/effectslot.h"
 #include "core/filters/biquad.h"
 #include "core/mixer.h"
+#include "core/mixparams.hpp"
 #include "intrusive_ptr.h"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import core.context;
 import core.device;
+import core.effects.base;
+import core.effectslot;
+
 #else
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <functional>
+#include <variant>
+
 #include "core/context.h"
 #include "core/device.h"
+#include "core/effects/base.hpp"
+#include "core/effectslot.h"
 #endif
 
 struct BufferStorage;

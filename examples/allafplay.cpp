@@ -55,24 +55,14 @@
 
 #include "config.h"
 
-#include <algorithm>
-#include <array>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <iterator>
 #include <memory>
-#include <numbers>
 #include <ranges>
-#include <source_location>
 #include <span>
-#include <string>
 #include <string_view>
-#include <thread>
-#include <utility>
-#include <variant>
 #include <vector>
 
 #ifdef _WIN32
@@ -83,24 +73,37 @@
 #include <fcntl.h>
 #endif
 
-#include "zudl.hpp"
-
 #include "win_main_utf8.h"
 
 #if HAVE_CXXMODULES
+import common.std;
+import openal;
+
 import alhelpers;
 import alstring;
-import common.std;
 import filesystem;
 import fmtlib;
 import gsl;
 import numeric;
-import openal;
+import opthelpers;
 import zstring_view;
+import zudl;
 
 #else
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <functional>
 #include <iostream>
+#include <numbers>
+#include <source_location>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <variant>
 
 #include "AL/alc.h"
 #include "AL/al.h"
@@ -116,6 +119,8 @@ import zstring_view;
 #include "fmt/std.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 namespace {
@@ -169,8 +174,7 @@ using namespace std::string_view_literals;
 [[noreturn]]
 void do_assert(const char *message, const std::source_location loc=std::source_location::current())
 {
-    auto errstr = fmt::format("{}:{}: {}", loc.file_name(), loc.line(), message);
-    throw std::runtime_error{errstr};
+    throw std::runtime_error{fmt::format("{}:{}: {}", loc.file_name(), loc.line(), message)};
 }
 
 #define MyAssert(cond) do {                                                   \
@@ -192,6 +196,7 @@ enum class Mode : bool {
     Channels, Objects
 };
 
+[[nodiscard]] constexpr
 auto GetQualityName(Quality const quality) noexcept -> std::string_view
 {
     switch(quality)
@@ -204,6 +209,7 @@ auto GetQualityName(Quality const quality) noexcept -> std::string_view
     return "<unknown>"sv;
 }
 
+[[nodiscard]] constexpr
 auto GetModeName(Mode const mode) noexcept -> std::string_view
 {
     switch(mode)
@@ -214,7 +220,8 @@ auto GetModeName(Mode const mode) noexcept -> std::string_view
     return "<unknown>"sv;
 }
 
-auto BytesFromQuality(Quality const quality) noexcept -> std::size_t
+[[nodiscard]] constexpr
+auto BytesFromQuality(Quality const quality) -> std::size_t
 {
     switch(quality)
     {
@@ -223,7 +230,8 @@ auto BytesFromQuality(Quality const quality) noexcept -> std::size_t
     case Quality::f32: return 4u;
     case Quality::s24: return 3u;
     }
-    return 4u;
+    throw std::runtime_error{fmt::format("Unexpected quality value: {}",
+        al::to_underlying(quality))};
 }
 
 

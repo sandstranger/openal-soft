@@ -20,8 +20,6 @@
 
 #include "config.h"
 
-#include "wasapi.hpp"
-
 #include <windows.h>
 
 #include <cstdio>
@@ -45,32 +43,22 @@
 #include <ksmedia.h>
 #endif
 
-#include <algorithm>
 #include <atomic>
 #include <bit>
-#include <chrono>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 #include <future>
 #include <iterator>
 #include <memory>
-#include <mutex>
 #include <span>
-#include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 #include "alc/alconfig.h"
+#include "alc/events.h"
 #include "althrd_setname.h"
 #include "comptr.h"
-#include "core/converter.h"
-#include "gsl/gsl"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if ALSOFT_UWP
 #include <winrt/Windows.Media.Core.h> // !!This is important!!
@@ -98,23 +86,47 @@ DEFINE_PROPERTYKEY(PKEY_AudioEndpoint_GUID, 0x1da5d803, 0xd492, 0x4edd, 0x8c, 0x
 #endif
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import alstring;
+import backends.base;
 import backends.exception;
+import core.converter;
 import core.device;
+import core.logging;
 import format;
+import gsl;
 import inout_ptr;
-import logging;
 import numeric;
+import opthelpers;
 import ringbuffer;
+import zudl;
+#include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <variant>
+
+#include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
 #include "alstring.h"
 #include "alformat.hpp"
+#include "core/converter.hpp"
 #include "core/device.h"
 #include "core/logging.h"
+#include "gsl/gsl"
 #include "inout_ptr.hpp"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "ringbuffer.hpp"
+#include "zudl.hpp"
 #endif
 
 namespace {

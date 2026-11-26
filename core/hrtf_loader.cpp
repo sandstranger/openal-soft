@@ -1,31 +1,35 @@
 
 #include "config.h"
 
-#include <algorithm>
 #include <bit>
 #include <iterator>
 #include <ranges>
 #include <span>
-#include <stdexcept>
 #include <string_view>
 
 #include "hrtf_loader.hpp"
 
 #include "hrtf.h"
-#include "opthelpers.h"
-#include "zudl.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
+
+import core.hrtfstore;
+import core.logging;
 import fmtlib;
 import format;
 import gsl;
-import hrtfstore;
-import logging;
 import numeric;
+import opthelpers;
+import zudl;
 #include "gsl_macros.hpp"
+
 #else
+
+#include <algorithm>
 #include <istream>
+#include <stdexcept>
+
 #include "alformat.hpp"
 #include "core/hrtfstore.hpp"
 #include "fmt/format.h"
@@ -33,6 +37,8 @@ import numeric;
 #include "gsl/gsl"
 #include "logging.h"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
+#include "zudl.hpp"
 #endif
 
 

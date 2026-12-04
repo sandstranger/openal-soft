@@ -28,12 +28,6 @@
 
 #include "config.h"
 
-#include <cstddef>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <vector>
-
 #include "sndfile.h"
 
 #include "win_main_utf8.h"
@@ -51,12 +45,17 @@ import zstring_view;
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <iostream>
 #include <limits>
+#include <memory>
+#include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alc.h"

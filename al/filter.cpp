@@ -20,16 +20,6 @@
 
 #include "config.h"
 
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <unordered_map>
-#include <vector>
-
-#include "almalloc.h"
 #include "direct_defs.h"
 
 #if HAVE_CXXMODULES
@@ -40,6 +30,7 @@ import openal;
 import al.iface;
 import alc.context;
 import alc.device;
+import almalloc;
 import core.except;
 import core.logging;
 import gsl;
@@ -50,9 +41,18 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <new>
+#include <ranges>
+#include <string_view>
+#include <unordered_map>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alext.h"
@@ -60,6 +60,7 @@ import zudl;
 #include "al/filter.h"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "almalloc.hpp"
 #include "core/except.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
@@ -333,7 +334,6 @@ auto AllocFilter(al::Device& device) noexcept -> gsl::not_null<al::Filter*>
         [](FilterSubList const &slist) { return slist.mFreeMask != 0; });
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(device.FilterList.begin(), sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
-    ASSUME(slidx < 64);
 
     auto filter = gsl::make_not_null(std::construct_at(&(*sublist->mFilters)[slidx]));
     InitFilterParams(*filter, AL_FILTER_NULL);

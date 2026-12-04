@@ -25,18 +25,6 @@
 
 #include "loaddef.h"
 
-#include <bit>
-#include <cctype>
-#include <cstdarg>
-#include <cstdint>
-#include <cstdlib>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <vector>
-
 #include "makemhr.h"
 #include "polyphase_resampler.h"
 #include "sofa-support.h"
@@ -56,12 +44,22 @@ import gsl;
 #else
 
 #include <algorithm>
+#include <bit>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "alstring.h"
 #include "bit.hpp"
@@ -277,7 +275,7 @@ auto TrSkipWhitespace(TokenReaderT *tr) -> bool
     while(TrLoad(tr))
     {
         const auto ch = tr->mRing[tr->mOut&TRRingMask];
-        if(isspace(ch))
+        if(std::isspace(ch))
         {
             tr->mOut++;
             if(ch == '\n')
@@ -311,7 +309,7 @@ auto TrIsIdent(TokenReaderT *tr) -> bool
     if(!TrSkipWhitespace(tr))
         return false;
     const auto ch = tr->mRing[tr->mOut&TRRingMask];
-    return ch == '_' || isalpha(ch);
+    return ch == '_' || std::isalpha(ch);
 }
 
 
@@ -394,7 +392,7 @@ auto TrReadInt(TokenReaderT *tr, const int loBound, const int hiBound, int *valu
             tr->mOut++;
         }
         tr->mColumn += len;
-        if(digis > 0 && ch != '.' && !isalpha(ch))
+        if(digis > 0 && ch != '.' && !std::isalpha(ch))
         {
             if(len > 64)
             {
@@ -489,7 +487,7 @@ auto TrReadFloat(TokenReaderT *tr, const double loBound, const double hiBound, d
                 }
             }
             tr->mColumn += len;
-            if(digis > 0 && ch != '.' && !isalpha(ch))
+            if(digis > 0 && ch != '.' && !std::isalpha(ch))
             {
                 if(len > 64)
                 {

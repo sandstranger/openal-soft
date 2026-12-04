@@ -4,21 +4,22 @@
 
 #include "config.h"
 
-#include <atomic>
-#include <bit>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <deque>
-#include <future>
-#include <memory>
-#include <ranges>
-#include <ratio>
-#include <span>
-#include <string_view>
-#include <vector>
-
 #include "pragmadefs.h"
+
+/* HACK: Thank ffmpeg for still not properly wrapping their function
+ * declarations with extern "C", requiring us to do it around the whole
+ * headers. Those headers include system headers, that may then include C++
+ * headers, giving C linkage to certain C++ functions. Since we can now use
+ * modules, they get a copy of std::__is_constant_evaluated with normal C++
+ * linkage, while the ffmpeg headers cause a copy to be defined with C linkage.
+ * Clang is somehow okay with this, but GCC complains about the function having
+ * conflicting language linkage. We can work around this by including some C++
+ * header to get std::__is_constant_evaluated defined normally first, so it
+ * won't get the wrong linkage with ffmpeg.
+ */
+#if defined(__GNUC__) && !defined(__clang__) && __has_include(<bits/c++config.h>)
+#include <bits/c++config.h>
+#endif
 
 DIAGNOSTIC_PUSH
 std_pragma("GCC diagnostic ignored \"-Wconversion\"")
@@ -70,17 +71,29 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstdint>
+#include <cstdlib>
+#include <deque>
 #include <functional>
+#include <future>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <numbers>
+#include <ranges>
+#include <ratio>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alc.h"
@@ -124,7 +137,6 @@ using std::chrono::nanoseconds;
 using std::chrono::microseconds;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
-using std::chrono::duration_cast;
 
 
 constexpr auto AppName = std::to_array("alffplay");
@@ -150,8 +162,10 @@ const auto AudioAvgFilterCoeff = std::pow(0.01, 1.0/AudioDiffAvgNB); /* NOLINT(c
 
 /* Per-buffer size, in time */
 constexpr auto AudioBufferTime = milliseconds{20};
-/* Buffer total size, in time (should be divisible by the buffer time) */
+/* Buffer total size, in time */
 constexpr auto AudioBufferTotalTime = milliseconds{800};
+static_assert(AudioBufferTotalTime % AudioBufferTime == milliseconds::zero(),
+    "Total buffer time must be divisible by the per-buffer time");
 constexpr auto AudioBufferCount = AudioBufferTotalTime / AudioBufferTime;
 
 

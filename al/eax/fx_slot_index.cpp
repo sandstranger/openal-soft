@@ -5,8 +5,14 @@
 #include "api.h"
 
 #if HAVE_CXXMODULES
+import common.std;
+
 import eax.exception;
+
 #else
+
+#include <string_view>
+
 #include "al/eax/exception.hpp"
 #endif
 

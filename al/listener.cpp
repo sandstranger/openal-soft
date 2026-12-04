@@ -20,9 +20,6 @@
 
 #include "config.h"
 
-#include <ranges>
-#include <span>
-
 #include "direct_defs.h"
 
 #if HAVE_CXXMODULES
@@ -43,6 +40,8 @@ import zudl;
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <ranges>
+#include <span>
 
 #include "AL/al.h"
 #include "AL/alext.h"

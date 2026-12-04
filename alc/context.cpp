@@ -1,18 +1,11 @@
 
 #include "config.h"
 
-#include <bit>
-#include <string_view>
-
-#include "alc/alu.h"
 #include "core/voice_change.h"
-#include "flexarray.h"
-#include "intrusive_ptr.h"
 #include "vecmat.h"
 
 #if ALSOFT_EAX
 #include "al/eax/api.h"
-#include "al/eax/globals.h"
 #if HAVE_CXXMODULES
 import eax.call;
 import eax.exception;
@@ -29,14 +22,19 @@ import common.std;
 import openal;
 
 import al.iface;
+import alc.alu;
 import alc.context;
 import alc.device;
 import backends.base;
+import bitset;
 import core.async_event;
+import core.devformat;
 import core.logging;
 import fmtlib;
 import gsl;
+import intrusive_ptr;
 import numeric;
+import opthelpers;
 import ringbuffer;
 import zudl;
 
@@ -44,8 +42,10 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <functional>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -59,15 +59,20 @@ import zudl;
 #include "al/event.h"
 #include "al/listener.h"
 #include "al/source.h"
+#include "alc/alu.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "bitset.hpp"
 #include "core/async_event.hpp"
+#include "core/devformat.hpp"
 #include "core/logging.h"
 #include "fmt/format.h"
 #include "fmt/ranges.h"
 #include "gsl/gsl"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "ringbuffer.hpp"
 #include "zudl.hpp"
 #endif
@@ -219,7 +224,7 @@ void Context::init()
     if(sDefaultEffect.mType != AL_EFFECT_NULL && mDevice.Type == DeviceType::Playback)
     {
         mDefaultSlot = std::make_unique<EffectSlot>(*this);
-        aluInitEffectPanning(mDefaultSlot->mSlot, this);
+        aluInitEffectPanning(*mDefaultSlot->mSlot, mDevice.mAmbiOrder);
     }
 
     auto auxslots = std::unique_ptr<EffectSlotArray>{};

@@ -15,8 +15,8 @@
 #include "core/buffer_storage.h"
 #include "disable_alloc.hpp"
 #include "gsl/gsl"
-#include "intrusive_ptr.h"
-#include "vector.h"
+#include "intrusive_ptr.hpp"
+#include "vector.hpp"
 
 #if ALSOFT_EAX
 enum class EaxStorage : std::uint8_t {

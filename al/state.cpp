@@ -22,26 +22,15 @@
 
 #include "version.h"
 
-#include <atomic>
-#include <cstdint>
-#include <deque>
-#include <mutex>
-
-#include "alc/alu.h"
 #include "alc/inprogext.h"
 #include "direct_defs.h"
-#include "intrusive_ptr.h"
-
-#if ALSOFT_EAX
-#include "eax/alapi.hpp"
-#include "eax/globals.h"
-#endif // ALSOFT_EAX
 
 #if HAVE_CXXMODULES
 import common.std;
 import openal;
 
 import al.iface;
+import alc.alu;
 import alc.context;
 import alc.device;
 import atomic;
@@ -54,11 +43,17 @@ import gsl;
 import numeric;
 import opthelpers;
 import zudl;
+#if ALSOFT_EAX
+import eax.alapi;
+#endif // ALSOFT_EAX
 
 #else
 
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <deque>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -70,6 +65,7 @@ import zudl;
 
 #include "al/debug.h"
 #include "al/listener.h"
+#include "alc/alu.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
@@ -82,6 +78,9 @@ import zudl;
 #include "numeric.hpp"
 #include "opthelpers.hpp"
 #include "zudl.hpp"
+#if ALSOFT_EAX
+#include "al/eax/alapi.hpp"
+#endif // ALSOFT_EAX
 #endif
 
 

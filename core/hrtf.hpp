@@ -1,5 +1,5 @@
-#ifndef CORE_HRTF_H
-#define CORE_HRTF_H
+#ifndef CORE_HRTF_HPP
+#define CORE_HRTF_HPP
 
 #include <array>
 #include <cstddef>
@@ -11,11 +11,11 @@
 #include <string_view>
 #include <vector>
 
-#include "ambidefs.h"
-#include "bufferline.h"
-#include "flexarray.h"
-#include "intrusive_ptr.h"
-#include "mixer/hrtfdefs.h"
+#include "core/ambidefs.h"
+#include "core/bufferline.h"
+#include "core/mixer/hrtfdefs.h"
+#include "flexarray.hpp"
+#include "intrusive_ptr.hpp"
 
 struct HrtfStore;
 
@@ -58,4 +58,4 @@ public:
 auto EnumerateHrtf(std::optional<std::string> const &pathopt) -> std::vector<std::string>;
 auto GetLoadedHrtf(std::string_view name, unsigned devrate) -> al::intrusive_ptr<HrtfStore>;
 
-#endif /* CORE_HRTF_H */
+#endif /* CORE_HRTF_HPP */

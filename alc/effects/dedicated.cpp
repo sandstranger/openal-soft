@@ -20,32 +20,36 @@
 
 #include "config.h"
 
-#include <cstdint>
-#include <span>
-
 #include "alc/effects/base.h"
 #include "core/bufferline.h"
-#include "core/mixer.h"
-#include "core/mixparams.hpp"
-#include "intrusive_ptr.h"
+#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
 
 import core.ambi_utils;
+import core.devformat;
 import core.device;
 import core.effects.base;
 import core.effectslot;
+import core.mixer;
+import core.mixparams;
+import intrusive_ptr;
 
 #else
 
 #include <array>
+#include <span>
 #include <variant>
 
 #include "core/ambi_utils.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
+#include "core/mixer.hpp"
+#include "core/mixparams.hpp"
+#include "intrusive_ptr.hpp"
 #endif
 
 struct BufferStorage;
@@ -90,7 +94,7 @@ void DedicatedState::update(const ContextBase*, const EffectSlotBase *slot,
         /* Dialog goes to the front-center speaker if it exists, otherwise it
          * plays from the front-center location.
          */
-        if(auto const idx = target.RealOut ? target.RealOut->ChannelIndex[FrontCenter]
+        if(auto const idx = target.RealOut ? target.RealOut->IndexFor(Channel::FrontCenter)
             : InvalidChannelIndex; idx != InvalidChannelIndex)
         {
             mOutTarget = target.RealOut->Buffer;
@@ -105,8 +109,8 @@ void DedicatedState::update(const ContextBase*, const EffectSlotBase *slot,
     }
     else if(props.Target == DedicatedProps::Lfe)
     {
-        if(const auto idx = target.RealOut ? target.RealOut->ChannelIndex[LFE]:InvalidChannelIndex;
-            idx != InvalidChannelIndex)
+        if(const auto idx = target.RealOut ? target.RealOut->IndexFor(Channel::LFE)
+            : InvalidChannelIndex; idx != InvalidChannelIndex)
         {
             mOutTarget = target.RealOut->Buffer;
             mTargetGains[idx] = Gain;

@@ -26,10 +26,6 @@
 
 #include "sofa-support.h"
 
-#include <cstdio>
-#include <span>
-#include <vector>
-
 #include "mysofa.h"
 
 /* HACK: MSVC 19.52.37029.0 seems to have an internal compiler error after some
@@ -46,7 +42,9 @@ import fmtlib;
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "fmt/base.h"
 #include "fmt/ranges.h"

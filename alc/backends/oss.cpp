@@ -26,19 +26,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <atomic>
-#include <bit>
 #include <cerrno>
-#include <cstring>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <system_error>
-#include <vector>
 
-#include "alc/alconfig.h"
-#include "alc/events.h"
 #include "althrd_setname.h"
 
 #include <sys/soundcard.h>
@@ -69,8 +58,11 @@
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
@@ -82,15 +74,26 @@ import ringbuffer;
 #else
 
 #include <algorithm>
+#include <atomic>
+#include <bit>
 #include <exception>
 #include <functional>
+#include <memory>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
@@ -178,6 +181,10 @@ void ALCossListPopulate(std::vector<DevMap> &devlist, int type)
 
 #else
 
+[[nodiscard]] constexpr
+auto get_strview(std::ranges::contiguous_range auto&& str) noexcept -> std::string_view
+{ return {std::ranges::begin(str), std::ranges::find(str, '\0')}; }
+
 void ALCossListAppend(std::vector<DevMap> &list, std::string_view handle, std::string_view path)
 {
 #ifdef ALC_OSS_DEVNODE_TRUC
@@ -252,16 +259,8 @@ void ALCossListPopulate(std::vector<DevMap> &devlist, int const type_flag)
         if(!(ai.caps&type_flag) || ai.devnode[0] == '\0')
             continue;
 
-        auto const handle = std::invoke([&ai]() -> std::string_view
-        {
-            if(ai.handle[0] != '\0')
-                return {std::data(ai.handle), strnlen(std::data(ai.handle), std::size(ai.handle))};
-            return {std::data(ai.name), strnlen(std::data(ai.name), std::size(ai.name))};
-        });
-        auto const devnode = std::string_view{std::data(ai.devnode),
-            strnlen(std::data(ai.devnode), std::size(ai.devnode))};
-
-        ALCossListAppend(devlist, handle, devnode);
+        auto const handle = (ai.handle[0] != '\0') ? get_strview(ai.handle) : get_strview(ai.name);
+        ALCossListAppend(devlist, handle, get_strview(ai.devnode));
     }
 }
 

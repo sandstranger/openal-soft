@@ -33,12 +33,7 @@
 #include <poll.h>
 #include <math.h>
 #include <string.h>
-#include <vector>
 
-#include <span>
-
-#include "alc/alconfig.h"
-#include "alc/events.h"
 #include "althrd_setname.h"
 
 #include <sys/audioio.h>
@@ -46,9 +41,12 @@
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
@@ -57,11 +55,18 @@ import gsl;
 #else
 
 #include <functional>
+#include <span>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alstring.h"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"

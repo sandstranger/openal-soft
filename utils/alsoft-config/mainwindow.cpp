@@ -5,10 +5,6 @@
 
 #include "mainwindow.h"
 
-#include <memory>
-#include <ranges>
-#include <span>
-
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QCloseEvent>
@@ -35,6 +31,9 @@ import inout_ptr;
 
 #include <array>
 #include <cmath>
+#include <memory>
+#include <ranges>
+#include <span>
 
 #include "gsl/gsl"
 #include "numeric.hpp"

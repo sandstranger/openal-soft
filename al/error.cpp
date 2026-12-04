@@ -25,11 +25,7 @@
 #endif
 
 #include <csignal>
-#include <cstdarg>
-#include <cstdlib>
-#include <string_view>
 
-#include "alc/alconfig.h"
 #include "direct_defs.h"
 
 #if HAVE_CXXMODULES
@@ -38,6 +34,7 @@ import openal;
 #include "openal_apientry.h"
 
 import al.iface;
+import alc.alconfig;
 import alc.context;
 import core.except;
 import core.logging;
@@ -45,13 +42,16 @@ import envutils;
 import format;
 import gsl;
 import numeric;
+import zstring_view;
 import zudl;
 
 #else
 
+#include <cctype>
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "AL/al.h"
@@ -59,6 +59,7 @@ import zudl;
 #include "AL/alext.h"
 
 #include "al/debug.h"
+#include "alc/alconfig.hpp"
 #include "alc/context.hpp"
 #include "alformat.hpp"
 #include "core/except.hpp"
@@ -66,6 +67,7 @@ import zudl;
 #include "envutils.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "zstring_view.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -97,7 +99,7 @@ void al::Context::setErrorImpl(ALenum const errorCode, al::string_view const fmt
         if(IsDebuggerPresent())
             DebugBreak();
 #elif defined(SIGTRAP)
-        raise(SIGTRAP);
+        std::raise(SIGTRAP);
 #endif
     }
 
@@ -125,7 +127,8 @@ AL_API auto AL_APIENTRY alGetError() noexcept -> ALenum
         return alGetError_(*context);
 
     using namespace std::string_view_literals;
-    static const auto deferror = std::invoke([envname = "__ALSOFT_DEFAULT_ERROR",
+    using namespace al::zstring_view_literals;
+    static const auto deferror = std::invoke([envname = "__ALSOFT_DEFAULT_ERROR"_zsv,
         optname = "default-error"sv]() -> ALenum
     {
         auto optstr = al::getenv(envname);

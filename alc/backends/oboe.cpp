@@ -1,23 +1,15 @@
 #include "config.h"
 
-#include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <condition_variable>
-#include <cstdint>
-#include <cstring>
-#include <mutex>
-#include <thread>
-#include <utility>
-
-#include "alc/events.h"
-
 #include "oboe/Oboe.h"
 
 #if HAVE_CXXMODULES
+import common.std;
+
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.logging;
 import gsl;
@@ -26,9 +18,25 @@ import ringbuffer;
 
 #else
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alstring.h"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/logging.h"
 #include "gsl/gsl"

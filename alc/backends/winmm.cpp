@@ -24,16 +24,7 @@
 #include <mmsystem.h>
 #include <mmreg.h>
 
-#include <atomic>
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <ranges>
-#include <vector>
-
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "vector.h"
 
 #ifndef WAVE_FORMAT_IEEE_FLOAT
 #define WAVE_FORMAT_IEEE_FLOAT  0x0003
@@ -42,9 +33,11 @@
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
@@ -52,25 +45,37 @@ import format;
 import gsl;
 import numeric;
 import ringbuffer;
+import vector;
 import zudl;
 
 #else
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
 #include "alstring.h"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
 #include "ringbuffer.hpp"
+#include "vector.hpp"
 #include "zudl.hpp"
 #endif
 

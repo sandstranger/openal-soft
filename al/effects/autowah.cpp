@@ -1,9 +1,6 @@
 
 #include "config.h"
 
-#include <cstdlib>
-#include <string_view>
-
 #if ALSOFT_EAX
 #include "al/eax/api.h"
 #if HAVE_CXXMODULES
@@ -33,6 +30,7 @@ import numeric;
 
 #else
 
+#include <string_view>
 #include <variant>
 
 #include "AL/efx.h"

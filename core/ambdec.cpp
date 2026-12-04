@@ -1,18 +1,16 @@
 
 #include "config.h"
 
-#include "ambdec.h"
-
-#include <bit>
-#include <cctype>
-#include <cstddef>
-#include <iterator>
-#include <span>
-
-#if HAVE_CXXMODULES
+/* HACK: GCC 16 seems to have an issue with the modules here, complaining about
+ * "recursive lazy load" and "failed to load pendings".
+ */
+#if HAVE_CXXMODULES && (defined(__INTEL_COMPILER) || defined(__clang__) || !defined(__GNUC__) || __GNUC__ > 16)
 import common.std;
 
 import alstring;
+import core.ambdec;
+import core.ambi_utils;
+import expected;
 import filesystem;
 import format;
 import gsl;
@@ -22,13 +20,23 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <bit>
+#include <cctype>
 #include <cmath>
+#include <cstddef>
 #include <istream>
+#include <iterator>
+#include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "alformat.hpp"
 #include "alstring.h"
+#include "core/ambdec.hpp"
+#include "core/ambidefs.h"
+#include "expected.hpp"
 #include "filesystem.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
@@ -37,6 +45,7 @@ import zudl;
 
 namespace {
 
+[[nodiscard]]
 auto read_word(std::istream &f) -> std::string
 {
     auto ret = std::string{};
@@ -44,6 +53,7 @@ auto read_word(std::istream &f) -> std::string
     return ret;
 }
 
+[[nodiscard]]
 auto is_at_end(const std::string &buffer, std::size_t endpos) -> bool
 {
     while(endpos < buffer.length() && std::isspace(buffer[endpos]))
@@ -59,13 +69,12 @@ enum class ReaderScope {
     HFMatrix,
 };
 
-template<typename ...Args>
-auto make_error(size_t linenum, al::format_string<Args...> fmt, Args&& ...args)
+template<typename ...Args> [[nodiscard]]
+auto make_error(std::size_t linenum, al::format_string<Args...> fmt, Args&& ...args)
     -> al::unexpected<std::string>
 {
-    auto str = al::format("Line {}: ", linenum);
-    str += al::format(std::move(fmt), std::forward<Args>(args)...);
-    return al::unexpected(std::move(str));
+    return al::unexpected(al::format("Line {}: ", linenum)
+        + al::format(std::move(fmt), std::forward<Args>(args)...));
 }
 
 } // namespace
@@ -205,7 +214,7 @@ auto AmbDecConf::load(std::string_view const fname) noexcept -> al::expected<voi
         {
             if(!Speakers.empty())
                 return make_error(linenum, "Duplicate speakers");
-            auto numspeakers = size_t{};
+            auto numspeakers = std::size_t{};
             istr >> numspeakers;
             if(!numspeakers)
                 return make_error(linenum, "Invalid speakers: {}", numspeakers);
@@ -238,7 +247,7 @@ auto AmbDecConf::load(std::string_view const fname) noexcept -> al::expected<voi
             || command == "/opt/delay_comp" || command == "/opt/level_comp")
         {
             /* Unused */
-            read_word(istr);
+            std::ignore = read_word(istr);
         }
         else if(command == "/speakers/{")
         {

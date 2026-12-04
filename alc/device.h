@@ -17,9 +17,9 @@
 #include "AL/alc.h"
 #include "AL/alext.h"
 
-#include "alconfig.h"
+#include "alc/alconfig.hpp"
 #include "core/device.h"
-#include "intrusive_ptr.h"
+#include "intrusive_ptr.hpp"
 
 struct BackendBase;
 struct BackendFactory;
@@ -29,6 +29,8 @@ struct FilterSubList;
 
 
 #if ALSOFT_EAX
+inline auto eax_g_is_enabled = true;
+
 /* Simulate 64MB of X-RAM. */
 inline auto constexpr eax_x_ram_max_size = ALsizei{64 * 1'024 * 1'024};
 #endif // ALSOFT_EAX
@@ -103,11 +105,6 @@ struct Device final : ALCdevice, intrusive_ref<Device,DeviceDeleter>, DeviceBase
     std::string mRendererOverride;
 
     void enumerateHrtfs();
-
-    [[nodiscard]]
-    auto getConfigValueBool(std::string_view const block, std::string_view const key,
-        bool const def) const -> bool
-    { return GetConfigValueBool(mDeviceName, block, key, def); }
 
     template<typename T> [[nodiscard]]
     auto configValue(std::string_view const block, std::string_view const key) const

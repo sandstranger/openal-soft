@@ -26,13 +26,6 @@
 
 #include "config.h"
 
-#include <atomic>
-#include <cstddef>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <vector>
-
 #include "sndfile.h"
 
 #include "win_main_utf8.h"
@@ -51,12 +44,19 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <iostream>
+#include <memory>
+#include <ranges>
+#include <span>
 #include <stdexcept>
 #include <thread>
+#include <type_traits>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alc.h"

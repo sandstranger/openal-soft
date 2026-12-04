@@ -20,23 +20,10 @@
 
 #include "config.h"
 
-#include <bit>
-#include <cstdint>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <unordered_map>
-#include <vector>
-
-#include "alc/alu.h"
 #include "alc/effects/base.h"
 #include "alc/inprogext.h"
-#include "almalloc.h"
 #include "core/fpu_ctrl.h"
 #include "direct_defs.h"
-#include "flexarray.h"
-#include "intrusive_ptr.h"
 
 #if ALSOFT_EAX
 #include "eax/api.h"
@@ -59,14 +46,18 @@ import common.std;
 import openal;
 
 import al.iface;
+import alc.alu;
 import alc.context;
 import alc.device;
+import almalloc;
 import atomic;
+import bitset;
 import core.effects.base;
 import core.except;
 import core.logging;
 import format;
 import gsl;
+import intrusive_ptr;
 import numeric;
 import opthelpers;
 import zudl;
@@ -74,10 +65,19 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <new>
+#include <ranges>
+#include <span>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
+#include <unordered_map>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alext.h"
@@ -86,14 +86,18 @@ import zudl;
 #include "al/auxeffectslot.h"
 #include "al/buffer.h"
 #include "al/effect.h"
+#include "alc/alu.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
+#include "almalloc.hpp"
 #include "atomic.hpp"
+#include "bitset.hpp"
 #include "core/effects/base.hpp"
 #include "core/except.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
 #include "opthelpers.hpp"
 #include "zudl.hpp"
@@ -324,11 +328,10 @@ auto AllocEffectSlot(al::Context& context) -> gsl::not_null<al::EffectSlot*>
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(context.mEffectSlotList.begin(),
         sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
-    ASSUME(slidx < 64);
 
     auto const slot = gsl::make_not_null(std::construct_at(&(*sublist->mEffectSlots)[slidx],
         context));
-    aluInitEffectPanning(slot->mSlot, &context);
+    aluInitEffectPanning(*slot->mSlot, context.mDevice.mAmbiOrder);
 
     /* Add 1 to avoid ID 0. */
     slot->mId = ((lidx<<6) | slidx) + 1;

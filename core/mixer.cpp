@@ -1,16 +1,16 @@
 
 #include "config.h"
 
-#include "mixer.h"
-
-#include "mixparams.hpp"
+#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
 
 import core.ambi_utils;
 import core.device;
+import core.mixer;
 import core.mixer.defs;
+import core.mixparams;
 
 #else
 
@@ -22,6 +22,8 @@ import core.mixer.defs;
 #include "core/ambi_utils.hpp"
 #include "core/device.h"
 #include "core/mixer/defs.hpp"
+#include "core/mixer.hpp"
+#include "core/mixparams.hpp"
 #endif
 
 [[nodiscard]]

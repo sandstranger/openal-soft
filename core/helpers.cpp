@@ -3,22 +3,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
-#endif
-
-#include <cstdlib>
-#include <span>
-#include <string_view>
-#include <system_error>
-#include <vector>
-
-#ifdef _WIN32
-#include <cctype>
-#if defined(_MSVC_STL_UPDATE) && __has_include(<xfilesystem_abi.h>)
-#include <xfilesystem_abi.h> // HACK: For MSVC?
-#endif
 #include <shlobj.h>
-
-#include "inout_ptr.hpp"
+#if defined(ALSOFT_UWP)
+#include <stdlib.h> /* For the __argc and __wargv macros only. */
+#endif
 
 #else
 
@@ -41,7 +29,6 @@
 #if HAVE_RTKIT
 #include <sys/resource.h>
 
-#include "rtkit.h"
 #ifndef RLIMIT_RTTIME
 #define RLIMIT_RTTIME 15
 #endif
@@ -58,6 +45,12 @@ import envutils;
 import filesystem;
 import numeric;
 import zstring_view;
+#if defined(_WIN32)
+import inout_ptr;
+#elif HAVE_RTKIT
+import core.rtkit;
+import expected;
+#endif
 
 #else
 
@@ -66,8 +59,12 @@ import zstring_view;
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 #include "alformatpath.hpp"
 #include "alstring.h"
@@ -77,6 +74,12 @@ import zstring_view;
 #include "filesystem.h"
 #include "numeric.hpp"
 #include "zstring_view.hpp"
+#if defined(_WIN32)
+#include "inout_ptr.hpp"
+#elif HAVE_RTKIT
+#include "core/rtkit.hpp"
+#include "expected.hpp"
+#endif
 #endif
 
 
@@ -151,19 +154,21 @@ auto GetProcBinary() -> fs::path const&
 
 #else
 
-        if(__argc < 1 || !__wargv)
+        if(auto const [argc, wargv] = std::pair{__argc, __wargv}; argc < 1 || !wargv)
         {
-            ERR("Failed to get process name: __argc = {}, __wargv = {}", __argc,
-                static_cast<void*>(__wargv));
+            ERR("Failed to get process name: __argc = {}, __wargv = {}", argc,
+                static_cast<void*>(wargv));
             return resultpath;
         }
-        const auto *exePath = __wargv[0];
-        if(!exePath)
+        else
         {
-            ERR("Failed to get process name: __wargv[0] == nullptr");
-            return resultpath;
+            if(!wargv[0])
+            {
+                ERR("Failed to get process name: __wargv[0] == nullptr");
+                return resultpath;
+            }
+            resultpath = std::wstring_view{wargv[0]};
         }
-        resultpath = std::wstring_view{exePath};
 #endif
 
 #else

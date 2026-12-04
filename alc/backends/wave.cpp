@@ -20,27 +20,20 @@
 
 #include "config.h"
 
-#include <atomic>
-#include <bit>
 #include <cerrno>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <span>
-#include <system_error>
-#include <vector>
 
-#include "alc/alconfig.h"
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "core/ambidefs.h"
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
+import core.ambi_utils;
+import core.devformat;
 import core.device;
 import core.logging;
 import filesystem;
@@ -51,15 +44,27 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <ostream>
+#include <span>
+#include <string_view>
+#include <system_error>
 #include <thread>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alstring.h"
+#include "core/ambidefs.h"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/logging.h"
 #include "filesystem.h"
@@ -273,7 +278,7 @@ auto WaveBackend::reset() -> bool
             WARN("Unsupported wave file format: \"{}\"", *formatopt);
     }
 
-    if(GetConfigValueBool({}, "wave", "bformat", false))
+    if(ConfigValueBool({}, "wave", "bformat").value_or(false))
     {
         mDevice.FmtChans = DevFmtAmbi3D;
         mDevice.mAmbiOrder = std::max(mDevice.mAmbiOrder, 1u);

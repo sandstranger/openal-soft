@@ -5,12 +5,9 @@
 #include <windows.h>
 #endif
 
-#include <bit>
 #include <csignal>
 
-#include "core/hrtf.h"
 #include "core/mastering.h"
-#include "flexarray.h"
 
 #if HAVE_CXXMODULES
 import common.std;
@@ -19,14 +16,18 @@ import openal;
 import al.iface;
 import alc.device;
 import backends.base;
+import core.devformat;
+import core.hrtf;
 import core.logging;
 import gsl;
+import intrusive_ptr;
 import numeric;
 import zudl;
 
 #else
 
 #include <algorithm>
+#include <bit>
 #include <variant>
 
 #include "AL/alc.h"
@@ -36,8 +37,11 @@ import zudl;
 #include "al/filter.h"
 #include "alc/backends/base.hpp"
 #include "alc/device.h"
+#include "core/devformat.hpp"
+#include "core/hrtf.hpp"
 #include "core/logging.h"
 #include "gsl/gsl"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
 #include "zudl.hpp"
 #endif
@@ -136,7 +140,7 @@ void Device::SetError(Device *device, ALCenum errorCode)
         if(IsDebuggerPresent())
             DebugBreak();
 #elif defined(SIGTRAP)
-        raise(SIGTRAP);
+        std::raise(SIGTRAP);
 #endif
     }
 

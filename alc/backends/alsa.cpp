@@ -20,54 +20,59 @@
 
 #include "config.h"
 
-#include <atomic>
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <span>
-#include <string_view>
-#include <vector>
-
-#include "alc/alconfig.h"
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "dlopennote.h"
-#include "dynload.h"
 
 #include <alsa/asoundlib.h>
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
+import dlopennote;
+import dynload;
 import format;
 import gsl;
 import inout_ptr;
 import numeric;
 import ringbuffer;
 import zstring_view;
+#include "dlopennote_macros.hpp"
 
 #else
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <exception>
+#include <memory>
 #include <mutex>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
 #include "alformatzsv.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
+#include "dlopennote.hpp"
+#include "dynload.hpp"
 #include "gsl/gsl"
 #include "inout_ptr.hpp"
 #include "numeric.hpp"
@@ -692,7 +697,7 @@ auto AlsaPlayback::reset() -> bool
     case DevFmtFloat: format = SND_PCM_FORMAT_FLOAT; break;
     }
 
-    auto allowmmap = GetConfigValueBool(mDevice.mDeviceName, "alsa"sv, "mmap"sv, true);
+    auto allowmmap = ConfigValueBool(mDevice.mDeviceName, "alsa"sv, "mmap"sv).value_or(true);
     auto periodLen = gsl::narrow<unsigned>(mDevice.mUpdateSize * std::uint64_t{1000000}
         / mDevice.mSampleRate);
     auto bufferLen = gsl::narrow<unsigned>(mDevice.mBufferSize * std::uint64_t{1000000}
@@ -752,7 +757,7 @@ auto AlsaPlayback::reset() -> bool
         else mDevice.FmtChans = DevFmtStereo;
     }
     /* set rate (implicitly constrains period/buffer parameters) */
-    if(!GetConfigValueBool(mDevice.mDeviceName, "alsa", "allow-resampler", false)
+    if(!ConfigValueBool(mDevice.mDeviceName, "alsa", "allow-resampler").value_or(false)
         || !mDevice.mFlags.test(DeviceFlag::FrequencyRequest))
     {
         if(snd_pcm_hw_params_set_rate_resample(mPcmHandle, hp.get(), 0) < 0)

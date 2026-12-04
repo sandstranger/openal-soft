@@ -20,29 +20,9 @@
 
 #include "config.h"
 
-#include <atomic>
-#include <bit>
-#include <bitset>
-#include <concepts>
-#include <cstddef>
-#include <cstdint>
-#include <deque>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <type_traits>
-#include <unordered_map>
-#include <vector>
-
 #include "alc/inprogext.h"
-#include "almalloc.h"
-#include "core/storage_formats.h"
 #include "core/voice_change.h"
 #include "direct_defs.h"
-#include "flexarray.h"
-#include "intrusive_ptr.h"
 
 #if ALSOFT_EAX
 #include "eax/api.h"
@@ -65,35 +45,54 @@ import openal;
 import al.iface;
 import alc.context;
 import alc.device;
+import almalloc;
 import atomic;
 import backends.base;
 import core.except;
 import core.logging;
 import core.mixer.defs;
+import core.storage_formats;
 import core.voice;
 import format;
 import gsl;
+import intrusive_ptr;
 import numeric;
 import opthelpers;
 import zudl;
 #include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
+#include <bitset>
 #include <chrono>
 #include <cmath>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
 #include <functional>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alext.h"
@@ -108,12 +107,15 @@ import zudl;
 #include "alc/context.hpp"
 #include "alc/device.h"
 #include "alformat.hpp"
+#include "almalloc.hpp"
 #include "atomic.hpp"
 #include "core/except.hpp"
 #include "core/logging.h"
 #include "core/mixer/defs.hpp"
+#include "core/storage_formats.hpp"
 #include "core/voice.h"
 #include "gsl/gsl"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
 #include "opthelpers.hpp"
 #include "zudl.hpp"
@@ -912,7 +914,6 @@ auto AllocSource(al::Context& context) noexcept -> gsl::not_null<al::Source*>
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(context.mSourceList.begin(),
         sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
-    ASSUME(slidx < 64);
 
     auto const source = gsl::make_not_null(std::construct_at(&(*sublist->mSources)[slidx]));
 #if ALSOFT_EAX

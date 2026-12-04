@@ -29,21 +29,11 @@
 #include <ksmedia.h>
 #endif
 
-#include <atomic>
-#include <cstdio>
-#include <cstdlib>
-#include <span>
-#include <vector>
-
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "comptr.h"
-#include "dynload.h"
 
 /* MinGW-w64 needs this for some unknown reason now. */
 using LPCWAVEFORMATEX = const WAVEFORMATEX*;
 #include <dsound.h>
-
 
 #ifndef DSSPEAKER_5POINT1
 #   define DSSPEAKER_5POINT1          0x00000006
@@ -76,12 +66,16 @@ DEFINE_GUID(KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, 0x00000003, 0x0000, 0x0010, 0x80, 0
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
+import comptr;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
+import dynload;
 import format;
 import gsl;
 import inout_ptr;
@@ -92,17 +86,25 @@ import zstring_view;
 #else
 
 #include <algorithm>
+#include <atomic>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
 #include "alformatzsv.hpp"
 #include "alstring.h"
+#include "comptr.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
+#include "dynload.hpp"
 #include "gsl/gsl"
 #include "inout_ptr.hpp"
 #include "numeric.hpp"

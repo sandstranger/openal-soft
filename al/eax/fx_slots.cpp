@@ -10,6 +10,7 @@ import eax.exception;
 #else
 
 #include <array>
+#include <string_view>
 
 #include "al/eax/exception.hpp"
 #endif

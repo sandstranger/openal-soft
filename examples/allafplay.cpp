@@ -55,22 +55,10 @@
 
 #include "config.h"
 
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <vector>
-
 #ifdef _WIN32
-#if defined(_MSVC_STL_UPDATE) && __has_include(<xfilesystem_abi.h>)
-#include <xfilesystem_abi.h> // HACK: For MSVC?
-#endif
 #include <io.h>
 #include <fcntl.h>
+#include <stdio.h>
 #endif
 
 #include "win_main_utf8.h"
@@ -93,17 +81,27 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iostream>
+#include <iterator>
+#include <memory>
 #include <numbers>
+#include <ranges>
 #include <source_location>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "AL/alc.h"
 #include "AL/al.h"

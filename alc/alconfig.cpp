@@ -20,8 +20,6 @@
 
 #include "config.h"
 
-#include "alconfig.h"
-
 #ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
@@ -29,14 +27,6 @@
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #endif
-
-#include <bit>
-#include <cctype>
-#include <cstdint>
-#include <cstdlib>
-#include <ranges>
-#include <string_view>
-#include <vector>
 
 #if ALSOFT_UWP
 #include <winrt/Windows.Media.Core.h> // !!This is important!!
@@ -49,6 +39,7 @@ using namespace winrt;
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
 import alstring;
 import core.helpers;
 import core.logging;
@@ -63,12 +54,20 @@ import numeric;
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <cctype>
+#include <cstdint>
 #include <istream>
 #include <limits>
+#include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alformatpath.hpp"
 #include "alstring.h"
 #include "core/helpers.hpp"
@@ -191,7 +190,7 @@ auto expdup(std::string_view str) -> std::string
         if(hasbraces && (envenditer == str.end() || *envenditer != '}'))
             continue;
 
-        const auto envend = gsl::narrow<size_t>(std::distance(str.begin(), envenditer));
+        const auto envend = gsl::narrow<std::size_t>(std::distance(str.begin(), envenditer));
         const auto envname = std::string{str.substr(0, envend)};
         str.remove_prefix(envend + hasbraces);
 
@@ -324,7 +323,7 @@ void LoadConfigFromFile(std::istream &f)
             fullKey += '/';
         fullKey += keypart;
 
-        if(valpart.size() > size_t{std::numeric_limits<int>::max()})
+        if(valpart.size() > std::size_t{std::numeric_limits<int>::max()})
         {
             ERR(" config parse error on line {}: value too long \"{}\"", linenum, buffer);
             continue;
@@ -623,20 +622,4 @@ auto ConfigValueBool(std::string_view const devName, std::string_view const bloc
         return false;
     }
     return std::nullopt;
-}
-
-auto GetConfigValueBool(const std::string_view devName, const std::string_view blockName,
-    const std::string_view keyName, bool def) -> bool
-{
-    if(auto&& val = GetConfigValue(devName, blockName, keyName); !val.empty()) try {
-        return al::ci_equal(val, "on"sv) or al::ci_equal(val, "yes"sv)
-            or al::ci_equal(val, "true"sv) or std::stoll(val) != 0;
-    }
-    catch(std::out_of_range&) {
-        return true;
-    }
-    catch(std::exception&) {
-        return false;
-    }
-    return def;
 }

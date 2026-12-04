@@ -20,39 +20,46 @@
 
 #include "config.h"
 
-#include <cstring>
-#include <utility>
-
-#include "alc/alconfig.h"
-#include "alc/events.h"
-#include "dlopennote.h"
-#include "dynload.h"
-
 #include <portaudio.h>
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.logging;
+import dlopennote;
+import dynload;
 import gsl;
 import numeric;
 import ringbuffer;
 import zstring_view;
 import zudl;
+#include "dlopennote_macros.hpp"
 
 #else
 
 #include <cmath>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformatzsv.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/logging.h"
+#include "dlopennote.hpp"
+#include "dynload.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
 #include "ringbuffer.hpp"

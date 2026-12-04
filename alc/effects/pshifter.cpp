@@ -20,19 +20,9 @@
 
 #include "config.h"
 
-#include <bit>
-#include <complex>
-#include <cstdint>
-#include <ranges>
-#include <span>
-
 #include "alc/effects/base.h"
 #include "core/bufferline.h"
-#include "core/mixer.h"
-#include "core/mixparams.hpp"
-#include "intrusive_ptr.h"
-#include "pffft.h"
-#include "vector.h"
+#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
@@ -41,8 +31,13 @@ import core.ambi_utils;
 import core.device;
 import core.effects.base;
 import core.effectslot;
+import core.mixer;
 import core.mixer.defs;
+import core.mixparams;
+import intrusive_ptr;
 import numeric;
+import pffft;
+import vector;
 import window.hann;
 import zudl;
 
@@ -50,8 +45,13 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <complex>
+#include <cstdint>
 #include <numbers>
+#include <ranges>
+#include <span>
 #include <variant>
 
 #include "core/ambi_utils.hpp"
@@ -59,8 +59,13 @@ import zudl;
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
 #include "core/mixer/defs.hpp"
+#include "core/mixer.hpp"
+#include "core/mixparams.hpp"
 #include "hann_window.hpp"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
+#include "pffft.hpp"
+#include "vector.hpp"
 #include "zudl.hpp"
 #endif
 

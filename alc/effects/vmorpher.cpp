@@ -32,24 +32,21 @@
 
 #include "config.h"
 
-#include <cstdint>
-#include <ranges>
-#include <span>
-
 #include "alc/effects/base.h"
-#include "core/ambidefs.h"
 #include "core/bufferline.h"
-#include "core/mixer.h"
-#include "core/mixparams.hpp"
-#include "intrusive_ptr.h"
+#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import core.ambi_utils;
 import core.context;
 import core.device;
 import core.effects.base;
 import core.effectslot;
+import core.mixer;
+import core.mixparams;
+import intrusive_ptr;
 import numeric;
 import zudl;
 
@@ -58,14 +55,21 @@ import zudl;
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <numbers>
+#include <ranges>
+#include <span>
 #include <variant>
 
+#include "core/ambidefs.h"
 #include "core/context.h"
 #include "core/device.h"
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
+#include "core/mixer.hpp"
+#include "core/mixparams.hpp"
+#include "intrusive_ptr.hpp"
 #include "numeric.hpp"
 #include "zudl.hpp"
 #endif

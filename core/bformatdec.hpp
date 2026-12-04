@@ -1,5 +1,5 @@
-#ifndef CORE_BFORMATDEC_H
-#define CORE_BFORMATDEC_H
+#ifndef CORE_BFORMATDEC_HPP
+#define CORE_BFORMATDEC_HPP
 
 #include <array>
 #include <cstddef>
@@ -7,9 +7,9 @@
 #include <variant>
 #include <vector>
 
-#include "ambidefs.h"
-#include "bufferline.h"
-#include "devformat.h"
+#include "core/ambidefs.h"
+#include "core/bufferline.h"
+#include "core/devformat.hpp"
 #include "filters/splitter.h"
 #include "opthelper_macros.hpp"
 
@@ -45,4 +45,4 @@ public:
         std::span<const FloatBufferLine> InSamples, size_t SamplesToDo) noexcept NONBLOCKING;
 };
 
-#endif /* CORE_BFORMATDEC_H */
+#endif /* CORE_BFORMATDEC_HPP */

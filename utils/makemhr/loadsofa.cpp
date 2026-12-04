@@ -25,41 +25,41 @@
 
 #include "loadsofa.h"
 
-#include <atomic>
-#include <future>
-#include <iostream>
-#include <iterator>
-#include <memory>
-#include <span>
-#include <string_view>
-#include <vector>
-
 #include "makemhr.h"
 #include "polyphase_resampler.h"
 #include "sofa-support.h"
 
 #include "mysofa.h"
-#include "numeric.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
 
 import fmtlib;
 import gsl;
+import numeric;
 
 #else
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
+#include <iostream>
+#include <iterator>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "fmt/base.h"
 #include "fmt/ostream.h"
 #include "gsl/gsl"
+#include "numeric.hpp"
 #endif
 
 

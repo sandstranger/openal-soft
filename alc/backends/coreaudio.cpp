@@ -21,16 +21,11 @@
 #include "config.h"
 
 #include <cinttypes>
-#include <memory>
-#include <ranges>
-#include <span>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <vector>
 
-#include "alc/events.h"
 
 #include <AudioUnit/AudioUnit.h>
 #include <AudioToolbox/AudioToolbox.h>
@@ -45,10 +40,12 @@
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.events;
 import alstring;
 import backends.base;
 import backends.exception;
 import core.converter;
+import core.devformat;
 import core.device;
 import core.logging;
 import format;
@@ -61,14 +58,21 @@ import zudl;
 
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
 #include "alstring.h"
 #include "core/converter.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/logging.h"
 #include "gsl/gsl"

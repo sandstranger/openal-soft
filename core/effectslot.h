@@ -6,9 +6,9 @@
 
 #include "core/effects/base.hpp"
 #include "core/mixparams.hpp"
-#include "flexarray.h"
-#include "intrusive_ptr.h"
-#include "vector.h"
+#include "flexarray.hpp"
+#include "intrusive_ptr.hpp"
+#include "vector.hpp"
 
 struct EffectSlotBase;
 struct WetBuffer;

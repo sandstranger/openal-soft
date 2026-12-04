@@ -23,17 +23,7 @@
 
 #include <jni.h>
 
-#include <bit>
-#include <cstdlib>
-#include <cstring>
-#include <iterator>
-#include <memory>
-#include <ranges>
-
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "dlopennote.h"
-#include "dynload.h"
 
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
@@ -42,31 +32,49 @@
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
+import dlopennote;
+import dynload;
 import gsl;
 import opthelpers;
 import ringbuffer;
 import zstring_view;
 import zudl;
+#include "dlopennote_macros.hpp"
 
 #else
 
 #include <array>
+#include <bit>
+#include <cstdlib>
 #include <functional>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <new>
+#include <ranges>
+#include <span>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformatzsv.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
+#include "dlopennote.hpp"
+#include "dynload.hpp"
 #include "gsl/gsl"
 #include "opthelpers.hpp"
 #include "ringbuffer.hpp"

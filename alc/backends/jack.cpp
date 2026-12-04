@@ -20,29 +20,23 @@
 
 #include "config.h"
 
-#include <bit>
-#include <cstring>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <vector>
-
-#include "alc/alconfig.h"
-#include "alc/events.h"
 #include "althrd_setname.h"
-#include "dlopennote.h"
-#include "dynload.h"
 
 #include <jack/jack.h>
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.alconfig;
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.helpers;
 import core.logging;
+import dlopennote;
+import dynload;
 import filesystem;
 import format;
 import gsl;
@@ -51,21 +45,35 @@ import opthelpers;
 import ringbuffer;
 import zstring_view;
 import zudl;
+#include "dlopennote_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
+#include <memory>
 #include <mutex>
+#include <ranges>
+#include <span>
+#include <string_view>
 #include <thread>
+#include <vector>
 
+#include "alc/alconfig.hpp"
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
 #include "alformatzsv.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/helpers.hpp"
 #include "core/logging.h"
+#include "dlopennote.hpp"
+#include "dynload.hpp"
 #include "filesystem.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
@@ -513,7 +521,7 @@ bool JackPlayback::reset()
     { jack_port_unregister(mClient, port); });
     decltype(mPort){}.swap(mPort);
 
-    mRTMixing = GetConfigValueBool(mDevice.mDeviceName, "jack", "rt-mix", true);
+    mRTMixing = ConfigValueBool(mDevice.mDeviceName, "jack", "rt-mix").value_or(true);
     jack_set_process_callback(mClient,
         mRTMixing ? &JackPlayback::processRtC : &JackPlayback::processC, this);
 
@@ -693,7 +701,7 @@ bool JackBackendFactory::init()
     if(!jack_load())
         return false;
 
-    if(!GetConfigValueBool({}, "jack", "spawn-server", false))
+    if(!ConfigValueBool({}, "jack", "spawn-server").value_or(false))
         ClientOptions = gsl::narrow_cast<jack_options_t>(ClientOptions | JackNoStartServer);
 
     auto&& binname = GetProcBinary().filename().string();

@@ -64,17 +64,6 @@
 
 #include "makemhr.h"
 
-#include <atomic>
-#include <complex>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <memory>
-#include <ranges>
-#include <span>
-#include <string_view>
-#include <vector>
-
 #include "alcomplex.h"
 #include "loaddef.h"
 #include "loadsofa.h"
@@ -95,12 +84,21 @@ import zstring_view;
 #else
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <complex>
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <numbers>
+#include <ranges>
+#include <span>
+#include <string_view>
 #include <thread>
+#include <vector>
 
 #include "alformatzsv.hpp"
 #include "alstring.h"
@@ -292,7 +290,7 @@ auto WriteAscii(const std::string_view out, std::ostream &ostream, const std::st
 
 // Write a binary value of the given byte order and byte size to a file,
 // loading it from a 32-bit unsigned integer.
-auto WriteBin4(unsigned const bytes, uint32_t const in, std::ostream &ostream,
+auto WriteBin4(unsigned const bytes, std::uint32_t const in, std::ostream &ostream,
     std::string_view const filename) -> int
 {
     auto out = std::array<char,4>{};
@@ -324,7 +322,7 @@ auto StoreMhr(const HrirDataT *hData, const std::string_view filename) -> bool
         return false;
     if(!WriteBin4(4, hData->mIrRate, ostream, filename))
         return false;
-    if(!WriteBin4(1, static_cast<uint32_t>(hData->mChannelType), ostream, filename))
+    if(!WriteBin4(1, static_cast<std::uint32_t>(hData->mChannelType), ostream, filename))
         return false;
     if(!WriteBin4(1, hData->mIrPoints, ostream, filename))
         return false;
@@ -332,15 +330,16 @@ auto StoreMhr(const HrirDataT *hData, const std::string_view filename) -> bool
         return false;
     for(size_t fi{hData->mFds.size()-1};fi < hData->mFds.size();--fi)
     {
-        auto fdist = static_cast<uint32_t>(std::round(1000.0 * hData->mFds[fi].mDistance));
+        auto fdist = static_cast<std::uint32_t>(std::round(1000.0 * hData->mFds[fi].mDistance));
         if(!WriteBin4(2, fdist, ostream, filename))
             return false;
-        if(!WriteBin4(1, static_cast<uint32_t>(hData->mFds[fi].mEvs.size()), ostream, filename))
+        if(!WriteBin4(1, static_cast<std::uint32_t>(hData->mFds[fi].mEvs.size()), ostream,
+            filename))
             return false;
         for(size_t ei{0};ei < hData->mFds[fi].mEvs.size();++ei)
         {
             const auto &elev = hData->mFds[fi].mEvs[ei];
-            if(!WriteBin4(1, static_cast<uint32_t>(elev.mAzs.size()), ostream, filename))
+            if(!WriteBin4(1, static_cast<std::uint32_t>(elev.mAzs.size()), ostream, filename))
                 return false;
         }
     }
@@ -363,7 +362,7 @@ auto StoreMhr(const HrirDataT *hData, const std::string_view filename) -> bool
                 for(size_t i{0};i < numsamples;i++)
                 {
                     const auto v = static_cast<int>(std::clamp(out[i], -scale-1.0, scale));
-                    if(!WriteBin4(bps, static_cast<uint32_t>(v), ostream, filename))
+                    if(!WriteBin4(bps, static_cast<std::uint32_t>(v), ostream, filename))
                         return false;
                 }
             }

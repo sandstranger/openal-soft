@@ -2,31 +2,55 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <bit>
+#include <bitset>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <compare>
+#include <complex>
+#include <concepts>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
 #include <exception>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <ios>
 #include <iostream>
 #include <istream>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <numbers>
 #include <optional>
 #include <ostream>
+#include <ranges>
+#include <ratio>
 #include <source_location>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <streambuf>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <thread>
 #include <tuple>
+#include <typeinfo>
+#include <type_traits>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
+#include <vector>
 
 export module common.std;
 
@@ -226,6 +250,137 @@ export namespace std {
     /* array */
     using std::array;
     using std::to_array;
+
+    /* atomic */
+    using std::atomic;
+    using std::atomic_ref;
+    using std::atomic_flag;
+    using std::memory_order;
+    using std::memory_order_relaxed;
+    using std::memory_order_consume;
+    using std::memory_order_acquire;
+    using std::memory_order_release;
+    using std::memory_order_acq_rel;
+    using std::memory_order_seq_cst;
+    using std::atomic_bool;
+    using std::atomic_char;
+    using std::atomic_schar;
+    using std::atomic_uchar;
+    using std::atomic_short;
+    using std::atomic_ushort;
+    using std::atomic_int;
+    using std::atomic_uint;
+    using std::atomic_long;
+    using std::atomic_ulong;
+    using std::atomic_llong;
+    using std::atomic_ullong;
+    using std::atomic_char8_t;
+    using std::atomic_char16_t;
+    using std::atomic_char32_t;
+    using std::atomic_wchar_t;
+    using std::atomic_int8_t;
+    using std::atomic_uint8_t;
+    using std::atomic_int16_t;
+    using std::atomic_uint16_t;
+    using std::atomic_int32_t;
+    using std::atomic_uint32_t;
+    using std::atomic_int64_t;
+    using std::atomic_uint64_t;
+    using std::atomic_int_least8_t;
+    using std::atomic_uint_least8_t;
+    using std::atomic_int_least16_t;
+    using std::atomic_uint_least16_t;
+    using std::atomic_int_least32_t;
+    using std::atomic_uint_least32_t;
+    using std::atomic_int_least64_t;
+    using std::atomic_uint_least64_t;
+    using std::atomic_int_fast8_t;
+    using std::atomic_uint_fast8_t;
+    using std::atomic_int_fast16_t;
+    using std::atomic_uint_fast16_t;
+    using std::atomic_int_fast32_t;
+    using std::atomic_uint_fast32_t;
+    using std::atomic_int_fast64_t;
+    using std::atomic_uint_fast64_t;
+    using std::atomic_intptr_t;
+    using std::atomic_uintptr_t;
+    using std::atomic_size_t;
+    using std::atomic_ptrdiff_t;
+    using std::atomic_intmax_t;
+    using std::atomic_uintmax_t;
+    using std::atomic_signed_lock_free;
+    using std::atomic_unsigned_lock_free;
+    using std::atomic_is_lock_free;
+    using std::atomic_store;
+    using std::atomic_store_explicit;
+    using std::atomic_load;
+    using std::atomic_load_explicit;
+    using std::atomic_exchange;
+    using std::atomic_exchange_explicit;
+    using std::atomic_compare_exchange_weak;
+    using std::atomic_compare_exchange_weak_explicit;
+    using std::atomic_compare_exchange_strong;
+    using std::atomic_compare_exchange_strong_explicit;
+    using std::atomic_fetch_add;
+    using std::atomic_fetch_add_explicit;
+    using std::atomic_fetch_sub;
+    using std::atomic_fetch_sub_explicit;
+    using std::atomic_fetch_and;
+    using std::atomic_fetch_and_explicit;
+    using std::atomic_fetch_or;
+    using std::atomic_fetch_or_explicit;
+    using std::atomic_fetch_xor;
+    using std::atomic_fetch_xor_explicit;
+    using std::atomic_wait;
+    using std::atomic_wait_explicit;
+    using std::atomic_notify_one;
+    using std::atomic_notify_all;
+    using std::atomic_flag_test;
+    using std::atomic_flag_test_explicit;
+    using std::atomic_flag_test_and_set;
+    using std::atomic_flag_test_and_set_explicit;
+    using std::atomic_flag_clear;
+    using std::atomic_flag_clear_explicit;
+    using std::atomic_flag_wait;
+    using std::atomic_flag_wait_explicit;
+    using std::atomic_flag_notify_one;
+    using std::atomic_flag_notify_all;
+    using std::atomic_thread_fence;
+    using std::atomic_signal_fence;
+
+    /* bit */
+    using std::endian;
+    using std::bit_cast;
+    using std::has_single_bit;
+    using std::bit_ceil;
+    using std::bit_floor;
+    using std::bit_width;
+    using std::rotl;
+    using std::rotr;
+    using std::countl_zero;
+    using std::countl_one;
+    using std::countr_zero;
+    using std::countr_one;
+    using std::popcount;
+
+    /* bitset */
+    using std::bitset;
+
+    /* cctype */
+    using std::isalnum;
+    using std::isalpha;
+    using std::islower;
+    using std::isupper;
+    using std::isdigit;
+    using std::isxdigit;
+    using std::iscntrl;
+    using std::isgraph;
+    using std::isspace;
+    using std::isblank;
+    using std::isprint;
+    using std::ispunct;
+    using std::tolower;
+    using std::toupper;
 
     /* chrono */
     namespace chrono {
@@ -433,11 +588,169 @@ export namespace std {
     using std::is_gt;
     using std::is_gteq;
 
+    /* complex */
+    using std::complex;
+    using std::real;
+    using std::imag;
+    using std::arg;
+    using std::norm;
+    using std::conj;
+    using std::proj;
+    using std::polar;
+
+    /* concepts */
+    using std::same_as;
+    using std::derived_from;
+    using std::convertible_to;
+    using std::common_reference_with;
+    using std::common_with;
+    using std::integral;
+    using std::signed_integral;
+    using std::unsigned_integral;
+    using std::floating_point;
+    using std::assignable_from;
+    using std::swappable;
+    using std::swappable_with;
+    using std::destructible;
+    using std::constructible_from;
+    using std::default_initializable;
+    using std::move_constructible;
+    using std::copy_constructible;
+    using std::equality_comparable;
+    using std::equality_comparable_with;
+    using std::totally_ordered;
+    using std::totally_ordered_with;
+    using std::movable;
+    using std::copyable;
+    using std::semiregular;
+    using std::regular;
+    using std::invocable;
+    using std::regular_invocable;
+    using std::predicate;
+    using std::relation;
+    using std::equivalence_relation;
+    using std::strict_weak_order;
+    namespace ranges {
+        using std::ranges::swap;
+    }
+
     /* condition_variable */
     using std::condition_variable;
     using std::condition_variable_any;
     using std::cv_status;
     using std::notify_all_at_thread_exit;
+
+    /* cstddef */
+    using std::size_t;
+    using std::ptrdiff_t;
+    using std::nullptr_t;
+    using std::max_align_t;
+    using std::byte;
+    using std::to_integer;
+
+    /* cstdlib */
+    using std::div_t;
+    using std::ldiv_t;
+    using std::lldiv_t;
+    /*using std::size_t;*/
+    using std::abort;
+    using std::exit;
+    using std::_Exit; /* NOLINT(bugprone-reserved-identifier) */
+    using std::atexit;
+    using std::system;
+    using std::getenv;
+#if !defined(_WIN32)
+    using std::quick_exit;
+    using std::at_quick_exit;
+    using std::aligned_alloc;
+#endif
+    using std::malloc;
+    using std::calloc;
+    using std::realloc;
+    using std::free;
+    using std::atof;
+    using std::atoi;
+    using std::atol;
+    using std::atoll;
+    using std::strtol;
+    using std::strtoll;
+    using std::strtoul;
+    using std::strtoull;
+    using std::strtof;
+    using std::strtod;
+    using std::strtold;
+    using std::mblen;
+    using std::mbtowc;
+    using std::wctomb;
+    using std::mbstowcs;
+    using std::wcstombs;
+    using std::rand;
+    using std::srand;
+    using std::qsort;
+    using std::bsearch;
+    /*using std::abs;*/
+    using std::labs;
+    using std::llabs;
+    using std::div;
+    using std::ldiv;
+    using std::lldiv;
+
+    /* cstring */
+    using std::strcpy;
+    using std::strncpy;
+    using std::strcat;
+    using std::strncat;
+    using std::strxfrm;
+    using std::strlen;
+    using std::strcmp;
+    using std::strncmp;
+    using std::strcoll;
+    using std::strchr;
+    using std::strrchr;
+    using std::strspn;
+    using std::strcspn;
+    using std::strpbrk;
+    using std::strstr;
+    using std::strtok;
+    using std::memchr;
+    using std::memcmp;
+    using std::memset;
+    using std::memcpy;
+    using std::memmove;
+    using std::strerror;
+
+    /* cstdint */
+    using std::int8_t;
+    using std::int16_t;
+    using std::int32_t;
+    using std::int64_t;
+    using std::int_fast8_t;
+    using std::int_fast16_t;
+    using std::int_fast32_t;
+    using std::int_fast64_t;
+    using std::int_least8_t;
+    using std::int_least16_t;
+    using std::int_least32_t;
+    using std::int_least64_t;
+    using std::intmax_t;
+    using std::intptr_t;
+    using std::uint8_t;
+    using std::uint16_t;
+    using std::uint32_t;
+    using std::uint64_t;
+    using std::uint_fast8_t;
+    using std::uint_fast16_t;
+    using std::uint_fast32_t;
+    using std::uint_fast64_t;
+    using std::uint_least8_t;
+    using std::uint_least16_t;
+    using std::uint_least32_t;
+    using std::uint_least64_t;
+    using std::uintmax_t;
+    using std::uintptr_t;
+
+    /* deque */
+    using std::deque;
 
     /* exception */
     using std::exception;
@@ -502,6 +815,19 @@ export namespace std {
     using std::cref;
     using std::invoke;
 
+    /* future */
+    using std::promise;
+    using std::packaged_task;
+    using std::future;
+    using std::shared_future;
+    using std::launch;
+    using std::future_status;
+    using std::future_error;
+    using std::future_errc;
+    using std::uses_allocator;
+    using std::async;
+    using std::future_category;
+
     /* ios, iostream, etc... */
     using std::cerr;
     using std::cin;
@@ -556,10 +882,173 @@ export namespace std {
     using std::io_errc;
     using std::iostream_category;
 
+    /* iterator */
+    using std::indirectly_readable;
+    using std::indirectly_writable;
+    using std::weakly_incrementable;
+    using std::incrementable;
+    using std::input_or_output_iterator;
+    using std::sentinel_for;
+    using std::sized_sentinel_for;
+    using std::input_iterator;
+    using std::output_iterator;
+    using std::forward_iterator;
+    using std::bidirectional_iterator;
+    using std::random_access_iterator;
+    using std::contiguous_iterator;
+    using std::indirectly_unary_invocable;
+    using std::indirectly_regular_unary_invocable;
+    using std::indirect_unary_predicate;
+    using std::indirect_binary_predicate;
+    using std::indirect_equivalence_relation;
+    using std::indirect_strict_weak_order;
+    using std::indirectly_movable;
+    using std::indirectly_movable_storable;
+    using std::indirectly_copyable;
+    using std::indirectly_copyable_storable;
+    using std::indirectly_swappable;
+    using std::indirectly_comparable;
+    using std::permutable;
+    using std::mergeable;
+    using std::sortable;
+    using std::indirect_result_t;
+    using std::projected;
+    using std::incrementable_traits;
+    using std::indirectly_readable_traits;
+    using std::iter_value_t;
+    using std::iter_reference_t;
+    using std::iter_difference_t;
+    using std::iter_rvalue_reference_t;
+    using std::iter_common_reference_t;
+    using std::iterator_traits;
+    using std::input_iterator_tag;
+    using std::output_iterator_tag;
+    using std::forward_iterator_tag;
+    using std::bidirectional_iterator_tag;
+    using std::random_access_iterator_tag;
+    using std::contiguous_iterator_tag;
+    using std::reverse_iterator;
+    using std::move_iterator;
+    using std::move_sentinel;
+    using std::common_iterator;
+    using std::default_sentinel_t;
+    using std::counted_iterator;
+    using std::unreachable_sentinel_t;
+    using std::back_insert_iterator;
+    using std::front_insert_iterator;
+    using std::insert_iterator;
+    using std::istream_iterator;
+    using std::ostream_iterator;
+    using std::istreambuf_iterator;
+    using std::ostreambuf_iterator;
+    using std::unreachable_sentinel;
+    using std::default_sentinel;
+    using std::make_reverse_iterator;
+    using std::make_move_iterator;
+    using std::front_inserter;
+    using std::back_inserter;
+    using std::inserter;
+    using std::advance;
+    using std::distance;
+    using std::next;
+    using std::prev;
+    namespace ranges {
+        /* HACK: Implementation details for various STLs, which use objects
+         * with a function call operator in an inline namespace to avoid
+         * collisions with friend functions of the same names.
+         */
+#if defined(__GLIBCXX__)
+        inline namespace _Cpo {
+            using _Cpo::iter_move;
+            using _Cpo::iter_swap;
+        }
+#elif defined(_LIBCPP_VERSION)
+        inline namespace __cpo {
+            using __cpo::iter_move;
+            using __cpo::iter_swap;
+        }
+#elif defined(_MSVC_STL_UPDATE)
+        inline namespace _Cpos {
+            using _Cpos::iter_move;
+            using _Cpos::iter_swap;
+        }
+#else
+        using std::ranges::iter_move;
+        using std::ranges::iter_swap;
+#endif
+        using std::ranges::advance;
+        using std::ranges::distance;
+        using std::ranges::next;
+        using std::ranges::prev;
+    }
+
     /* limits */
     using std::numeric_limits;
     using std::float_round_style;
     using std::float_denorm_style;
+
+    /* memory */
+    using std::pointer_traits;
+    using std::allocator;
+    using std::allocator_traits;
+    using std::uses_allocator;
+    using std::unique_ptr;
+    using std::shared_ptr;
+    using std::weak_ptr;
+    using std::owner_less;
+    using std::enable_shared_from_this;
+    using std::bad_weak_ptr;
+    using std::default_delete;
+    using std::allocator_arg;
+    using std::allocator_arg_t;
+    using std::uses_allocator_construction_args;
+    using std::make_obj_using_allocator;
+    using std::uninitialized_construct_using_allocator;
+    using std::to_address;
+    using std::addressof;
+    using std::align;
+    using std::assume_aligned;
+    using std::uninitialized_copy;
+    using std::uninitialized_copy_n;
+    using std::uninitialized_fill;
+    using std::uninitialized_fill_n;
+    using std::uninitialized_move;
+    using std::uninitialized_move_n;
+    using std::uninitialized_default_construct;
+    using std::uninitialized_default_construct_n;
+    using std::uninitialized_value_construct;
+    using std::uninitialized_value_construct_n;
+    using std::construct_at;
+    using std::destroy_at;
+    using std::destroy;
+    using std::destroy_n;
+    namespace ranges {
+        using std::ranges::uninitialized_copy;
+        using std::ranges::uninitialized_copy_n;
+        using std::ranges::uninitialized_fill;
+        using std::ranges::uninitialized_fill_n;
+        using std::ranges::uninitialized_move;
+        using std::ranges::uninitialized_move_n;
+        using std::ranges::uninitialized_default_construct;
+        using std::ranges::uninitialized_default_construct_n;
+        using std::ranges::uninitialized_value_construct;
+        using std::ranges::uninitialized_value_construct_n;
+        using std::ranges::construct_at;
+        using std::ranges::destroy_at;
+        using std::ranges::destroy;
+        using std::ranges::destroy_n;
+    }
+    using std::make_unique;
+    using std::make_unique_for_overwrite;
+    using std::make_shared;
+    using std::make_shared_for_overwrite;
+    using std::allocate_shared;
+    using std::allocate_shared_for_overwrite;
+    using std::static_pointer_cast;
+    using std::dynamic_pointer_cast;
+    using std::const_pointer_cast;
+    using std::reinterpret_pointer_cast;
+    using std::get_deleter;
 
     /* mutex */
     using std::mutex;
@@ -630,8 +1119,145 @@ export namespace std {
     using std::nullopt;
     using std::make_optional;
 
+    /* ranges */
+    namespace ranges {
+        using std::ranges::range;
+        using std::ranges::borrowed_range;
+        using std::ranges::sized_range;
+        using std::ranges::view;
+        using std::ranges::input_range;
+        using std::ranges::output_range;
+        using std::ranges::forward_range;
+        using std::ranges::bidirectional_range;
+        using std::ranges::random_access_range;
+        using std::ranges::contiguous_range;
+        using std::ranges::common_range;
+        using std::ranges::viewable_range;
+        using std::ranges::iterator_t;
+        using std::ranges::sentinel_t;
+        using std::ranges::range_difference_t;
+        using std::ranges::range_size_t;
+        using std::ranges::range_value_t;
+        using std::ranges::range_reference_t;
+        using std::ranges::range_rvalue_reference_t;
+        using std::ranges::range_common_reference_t;
+        using std::ranges::view_interface;
+        using std::ranges::subrange;
+        using std::ranges::dangling;
+        using std::ranges::borrowed_iterator_t;
+        using std::ranges::borrowed_subrange_t;
+        using std::ranges::empty_view;
+        using std::ranges::single_view;
+        using std::ranges::iota_view;
+        using std::ranges::basic_istream_view;
+        using std::ranges::istream_view;
+        using std::ranges::wistream_view;
+        using std::ranges::ref_view;
+        using std::ranges::owning_view;
+        using std::ranges::filter_view;
+        using std::ranges::transform_view;
+        using std::ranges::take_view;
+        using std::ranges::take_while_view;
+        using std::ranges::drop_view;
+        using std::ranges::drop_while_view;
+        using std::ranges::join_view;
+        using std::ranges::lazy_split_view;
+        using std::ranges::split_view;
+        using std::views::counted;
+        using std::ranges::common_view;
+        using std::ranges::reverse_view;
+        using std::ranges::elements_view;
+        using std::ranges::keys_view;
+        using std::ranges::values_view;
+        using std::ranges::begin;
+        using std::ranges::end;
+        using std::ranges::cbegin;
+        using std::ranges::cend;
+        using std::ranges::rbegin;
+        using std::ranges::rend;
+        using std::ranges::crbegin;
+        using std::ranges::crend;
+        using std::ranges::size;
+        using std::ranges::ssize;
+        using std::ranges::empty;
+        using std::ranges::data;
+        using std::ranges::cdata;
+        using std::ranges::subrange_kind;
+        using std::ranges::get;
+        namespace views {
+            using std::ranges::views::empty;
+            using std::ranges::views::single;
+            using std::ranges::views::iota;
+            using std::ranges::views::istream;
+            using std::ranges::views::all_t;
+            using std::ranges::views::all;
+            using std::ranges::views::filter;
+            using std::ranges::views::transform;
+            using std::ranges::views::take;
+            using std::ranges::views::take_while;
+            using std::ranges::views::drop;
+            using std::ranges::views::drop_while;
+            using std::ranges::views::join;
+            using std::ranges::views::lazy_split;
+            using std::ranges::views::split;
+            using std::ranges::views::counted;
+            using std::ranges::views::common;
+            using std::ranges::views::reverse;
+            using std::ranges::views::elements;
+            using std::ranges::views::keys;
+            using std::ranges::views::values;
+        }
+#if defined(_LIBCPP_VERSION)
+        /* Implementation detail for libc++, which uses this accessible
+         * operator to handle piping adaptors.
+         */
+        using std::ranges::operator|;
+#elif defined(_MSVC_STL_UPDATE)
+        namespace _Pipe {
+            using _Pipe::operator|;
+        }
+#endif
+    }
+    namespace views = std::ranges::views;
+    using std::ranges::get;
+
+    /* ratio */
+    using std::ratio;
+    using std::ratio_add;
+    using std::ratio_subtract;
+    using std::ratio_multiply;
+    using std::ratio_divide;
+    using std::ratio_equal;
+    using std::ratio_not_equal;
+    using std::ratio_less;
+    using std::ratio_less_equal;
+    using std::ratio_greater;
+    using std::ratio_greater_equal;
+    using std::atto;
+    using std::femto;
+    using std::pico;
+    using std::nano;
+    using std::micro;
+    using std::milli;
+    using std::centi;
+    using std::deci;
+    using std::deca;
+    using std::hecto;
+    using std::kilo;
+    using std::mega;
+    using std::giga;
+    using std::tera;
+    using std::peta;
+    using std::exa;
+
     /* source_location */
     using std::source_location;
+
+    /* span */
+    using std::span;
+    using std::dynamic_extent;
+    using std::as_bytes;
+    using std::as_writable_bytes;
 
     /* stdexcept */
     using std::logic_error;
@@ -669,6 +1295,32 @@ export namespace std {
         }
     }
 
+    /* string_view */
+    using std::basic_string_view;
+    using std::string_view;
+    using std::u8string_view;
+    using std::u16string_view;
+    using std::u32string_view;
+    using std::wstring_view;
+    inline namespace literals {
+        inline namespace string_view_literals {
+            using std::literals::string_view_literals::operator ""sv;
+        }
+    }
+
+    /* system_error */
+    using std::error_category;
+    using std::error_condition;
+    using std::errc;
+    using std::error_code;
+    using std::system_error;
+    using std::is_error_code_enum;
+    using std::is_error_condition_enum;
+    using std::generic_category;
+    using std::system_category;
+    using std::make_error_code;
+    using std::make_error_condition;
+
     /* thread */
     using std::thread;
     using std::jthread;
@@ -683,9 +1335,9 @@ export namespace std {
     /* tuple */
     using std::tuple;
     using std::tuple_size;
+    using std::tuple_size_v;
     using std::tuple_element;
-    using std::tuple_size;
-    using std::tuple_element;
+    using std::tuple_element_t;
     using std::uses_allocator;
     using std::ignore;
     using std::make_tuple;
@@ -694,6 +1346,246 @@ export namespace std {
     using std::tuple_cat;
     using std::apply;
     using std::make_from_tuple;
+
+    /* typeinfo */
+    using std::type_info;
+    using std::bad_typeid;
+    using std::bad_cast;
+
+    /* type_traits */
+    using std::integral_constant;
+    using std::bool_constant;
+    using std::is_void;
+    using std::is_null_pointer;
+    using std::is_integral;
+    using std::is_floating_point;
+    using std::is_array;
+    using std::is_enum;
+    using std::is_union;
+    using std::is_class;
+    using std::is_function;
+    using std::is_pointer;
+    using std::is_lvalue_reference;
+    using std::is_rvalue_reference;
+    using std::is_member_object_pointer;
+    using std::is_member_function_pointer;
+    using std::is_fundamental;
+    using std::is_arithmetic;
+    using std::is_scalar;
+    using std::is_object;
+    using std::is_compound;
+    using std::is_reference;
+    using std::is_member_pointer;
+    using std::is_const;
+    using std::is_volatile;
+    using std::is_trivially_copyable;
+    using std::is_standard_layout;
+    using std::has_unique_object_representations;
+    using std::is_empty;
+    using std::is_polymorphic;
+    using std::is_abstract;
+    using std::is_final;
+    using std::is_aggregate;
+    using std::is_signed;
+    using std::is_unsigned;
+    using std::is_bounded_array;
+    using std::is_unbounded_array;
+    using std::is_constructible;
+    using std::is_trivially_constructible;
+    using std::is_nothrow_constructible;
+    using std::is_default_constructible;
+    using std::is_trivially_default_constructible;
+    using std::is_nothrow_default_constructible;
+    using std::is_copy_constructible;
+    using std::is_trivially_copy_constructible;
+    using std::is_nothrow_copy_constructible;
+    using std::is_move_constructible;
+    using std::is_trivially_move_constructible;
+    using std::is_nothrow_move_constructible;
+    using std::is_assignable;
+    using std::is_trivially_assignable;
+    using std::is_nothrow_assignable;
+    using std::is_copy_assignable;
+    using std::is_trivially_copy_assignable;
+    using std::is_nothrow_copy_assignable;
+    using std::is_move_assignable;
+    using std::is_trivially_move_assignable;
+    using std::is_nothrow_move_assignable;
+    using std::is_destructible;
+    using std::is_trivially_destructible;
+    using std::is_nothrow_destructible;
+    using std::has_virtual_destructor;
+    using std::is_swappable_with;
+    using std::is_swappable;
+    using std::is_nothrow_swappable_with;
+    using std::is_nothrow_swappable;
+    using std::alignment_of;
+    using std::rank;
+    using std::extent;
+    using std::is_same;
+    using std::is_base_of;
+    using std::is_convertible;
+    using std::is_nothrow_convertible;
+    using std::is_invocable;
+    using std::is_invocable_r;
+    using std::is_nothrow_invocable;
+    using std::is_nothrow_invocable_r;
+    using std::conjunction;
+    using std::disjunction;
+    using std::negation;
+    using std::is_void_v;
+    using std::is_null_pointer_v;
+    using std::is_integral_v;
+    using std::is_floating_point_v;
+    using std::is_array_v;
+    using std::is_enum_v;
+    using std::is_union_v;
+    using std::is_class_v;
+    using std::is_function_v;
+    using std::is_pointer_v;
+    using std::is_lvalue_reference_v;
+    using std::is_rvalue_reference_v;
+    using std::is_member_object_pointer_v;
+    using std::is_member_function_pointer_v;
+    using std::is_fundamental_v;
+    using std::is_arithmetic_v;
+    using std::is_scalar_v;
+    using std::is_object_v;
+    using std::is_compound_v;
+    using std::is_reference_v;
+    using std::is_member_pointer_v;
+    using std::is_const_v;
+    using std::is_volatile_v;
+    using std::is_trivially_copyable_v;
+    using std::is_standard_layout_v;
+    using std::has_unique_object_representations_v;
+    using std::is_empty_v;
+    using std::is_polymorphic_v;
+    using std::is_abstract_v;
+    using std::is_final_v;
+    using std::is_aggregate_v;
+    using std::is_signed_v;
+    using std::is_unsigned_v;
+    using std::is_bounded_array_v;
+    using std::is_unbounded_array_v;
+    using std::is_constructible_v;
+    using std::is_trivially_constructible_v;
+    using std::is_nothrow_constructible_v;
+    using std::is_default_constructible_v;
+    using std::is_trivially_default_constructible_v;
+    using std::is_nothrow_default_constructible_v;
+    using std::is_copy_constructible_v;
+    using std::is_trivially_copy_constructible_v;
+    using std::is_nothrow_copy_constructible_v;
+    using std::is_move_constructible_v;
+    using std::is_trivially_move_constructible_v;
+    using std::is_nothrow_move_constructible_v;
+    using std::is_assignable_v;
+    using std::is_trivially_assignable_v;
+    using std::is_nothrow_assignable_v;
+    using std::is_copy_assignable_v;
+    using std::is_trivially_copy_assignable_v;
+    using std::is_nothrow_copy_assignable_v;
+    using std::is_move_assignable_v;
+    using std::is_trivially_move_assignable_v;
+    using std::is_nothrow_move_assignable_v;
+    using std::is_destructible_v;
+    using std::is_trivially_destructible_v;
+    using std::is_nothrow_destructible_v;
+    using std::has_virtual_destructor_v;
+    using std::is_swappable_with_v;
+    using std::is_swappable_v;
+    using std::is_nothrow_swappable_with_v;
+    using std::is_nothrow_swappable_v;
+    using std::alignment_of_v;
+    using std::rank_v;
+    using std::extent_v;
+    using std::is_same_v;
+    using std::is_base_of_v;
+    using std::is_convertible_v;
+    using std::is_nothrow_convertible_v;
+    using std::is_invocable_v;
+    using std::is_invocable_r_v;
+    using std::is_nothrow_invocable_v;
+    using std::is_nothrow_invocable_r_v;
+    using std::conjunction_v;
+    using std::disjunction_v;
+    using std::negation_v;
+    using std::remove_cv;
+    using std::remove_const;
+    using std::remove_volatile;
+    using std::add_cv;
+    using std::add_const;
+    using std::add_volatile;
+    using std::remove_reference;
+    using std::add_lvalue_reference;
+    using std::add_rvalue_reference;
+    using std::remove_pointer;
+    using std::add_pointer;
+    using std::make_signed;
+    using std::make_unsigned;
+    using std::remove_extent;
+    using std::remove_all_extents;
+    using std::decay;
+    using std::remove_cvref;
+    using std::enable_if;
+    using std::conditional;
+    using std::common_type;
+    using std::common_reference;
+    using std::underlying_type;
+    using std::invoke_result;
+    using std::type_identity;
+    using std::unwrap_reference;
+    using std::unwrap_ref_decay;
+    using std::remove_cv_t;
+    using std::remove_const_t;
+    using std::remove_volatile_t;
+    using std::add_cv_t;
+    using std::add_const_t;
+    using std::add_volatile_t;
+    using std::remove_reference_t;
+    using std::add_lvalue_reference_t;
+    using std::add_rvalue_reference_t;
+    using std::remove_pointer_t;
+    using std::add_pointer_t;
+    using std::make_signed_t;
+    using std::make_unsigned_t;
+    using std::remove_extent_t;
+    using std::remove_all_extents_t;
+    using std::decay_t;
+    using std::remove_cvref_t;
+    using std::enable_if_t;
+    using std::conditional_t;
+    using std::common_type_t;
+    using std::common_reference_t;
+    using std::underlying_type_t;
+    using std::invoke_result_t;
+    using std::type_identity_t;
+    using std::unwrap_reference_t;
+    using std::unwrap_ref_decay_t;
+    using std::basic_common_reference;
+    using std::void_t;
+    using std::is_constant_evaluated;
+#if defined(__cpp_lib_is_layout_compatible) && __cpp_lib_is_layout_compatible >= 201907L
+    using std::is_layout_compatible;
+    using std::is_layout_compatible_v;
+#endif
+#if defined(__cpp_lib_is_pointer_interconvertible) && __cpp_lib_is_pointer_interconvertible >= 201907L
+    using std::is_pointer_interconvertible_base_of;
+    using std::is_pointer_interconvertible_base_of_v;
+    using std::is_pointer_interconvertible_with_class;
+#endif
+#if !defined(_LIBCPP_VERSION)
+    using std::is_corresponding_member;
+#endif
+
+    /* unordered_map */
+    using std::unordered_map;
+    using std::unordered_multimap;
+
+    /* unordered_set */
+    using std::unordered_set;
+    using std::unordered_multiset;
 
     /* utility */
     using std::cmp_equal;
@@ -710,7 +1602,6 @@ export namespace std {
     using std::declval;
     using std::in_range;
     using std::make_pair;
-    using std::get;
     using std::pair;
     using std::tuple;
     using std::tuple_size;
@@ -718,6 +1609,10 @@ export namespace std {
     using std::tuple_size;
     using std::tuple_element;
     using std::integer_sequence;
+    using std::index_sequence;
+    using std::make_integer_sequence;
+    using std::make_index_sequence;
+    using std::index_sequence_for;
     using std::ignore;
     using std::piecewise_construct;
     using std::piecewise_construct_t;
@@ -740,6 +1635,9 @@ export namespace std {
     using std::visit;
     using std::holds_alternative;
     using std::get_if;
+
+    /* vector */
+    using std::vector;
 
     /* General purpose and specialized methods and types. */
     using std::begin;
@@ -765,6 +1663,9 @@ export namespace std {
     using std::swap;
 
     using std::operator+;
+    using std::operator&;
+    using std::operator|;
+    using std::operator^;
     using std::operator>>;
     using std::operator<<;
     using std::operator==;
@@ -784,4 +1685,14 @@ export {
     using ::operator new[];
     using ::operator delete;
     using ::operator delete[];
+
+#if defined(_MSVC_STL_UPDATE)
+    using ::operator|;
+    using ::operator^;
+    using ::operator&;
+    using ::operator~;
+    using ::operator|=;
+    using ::operator^=;
+    using ::operator&=;
+#endif
 }

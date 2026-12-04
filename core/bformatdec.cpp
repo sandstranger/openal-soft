@@ -1,25 +1,25 @@
 
 #include "config.h"
 
-#include "bformatdec.h"
-
-#include <ranges>
-
 #include "bufferline.h"
 #include "filters/splitter.h"
-#include "mixer.h"
 #include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
 
+import core.bformatdec;
+import core.mixer;
 import zudl;
 
 #else
 
 #include <algorithm>
 #include <array>
+#include <ranges>
 
+#include "core/bformatdec.hpp"
+#include "core/mixer.hpp"
 #include "zudl.hpp"
 #endif
 

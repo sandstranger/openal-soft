@@ -1,13 +1,11 @@
 module;
 
-#include <concepts>
-#include <string_view>
-
 #include "alformat.hpp"
 #include "filesystem.h"
 
 export module filesystem;
 
+import common.std;
 import alstring;
 #if !USING_STD_FORMAT && !defined(GHC_USE_STD_FS)
 import fmtlib;
@@ -85,7 +83,10 @@ export namespace fs {
 export namespace std::filesystem {
     using std::filesystem::begin;
     using std::filesystem::end;
-
+#ifdef _LIBCPP_VERSION
+    using std::filesystem::operator==;
+    using std::filesystem::operator!=;
+#endif
     using std::filesystem::operator~;
     using std::filesystem::operator&;
     using std::filesystem::operator|;
@@ -94,6 +95,18 @@ export namespace std::filesystem {
     using std::filesystem::operator|=;
     using std::filesystem::operator^=;
 }
+
+#if defined(_MSVC_STL_UPDATE)
+export {
+    using ::operator|;
+    using ::operator^;
+    using ::operator&;
+    using ::operator~;
+    using ::operator|=;
+    using ::operator^=;
+    using ::operator&=;
+}
+#endif
 
 #else
 

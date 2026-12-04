@@ -1,9 +1,6 @@
 
 #include "config.h"
 
-#include <span>
-#include <string_view>
-
 #if ALSOFT_EAX
 #include "al/eax/api.h"
 #include "al/eax/presets.hpp"
@@ -40,6 +37,8 @@ import zudl;
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
+#include <string_view>
 #include <variant>
 
 #include "AL/al.h"

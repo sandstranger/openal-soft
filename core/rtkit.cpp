@@ -32,13 +32,8 @@
 
 #include "config.h"
 
-#include "rtkit.h"
-
-#include <cerrno>
-#include <cstring>
 #include <dbus/dbus.h>
-#include <memory>
-#include <string_view>
+#include <functional>
 #include <unistd.h>
 #include <sys/types.h>
 #ifdef __linux__
@@ -47,24 +42,31 @@
 #include <sys/thr.h>
 #endif
 
-#include "dlopennote.h"
-#include "dynload.h"
-
-
 #if HAVE_CXXMODULES
 import common.std;
 
 import core.logging;
+import core.rtkit;
+import dlopennote;
+import dynload;
+import expected;
 import gsl;
 import zstring_view;
+#include "dlopennote_macros.hpp"
 
 #else
 
+#include <memory>
 #include <mutex>
+#include <string_view>
 
 #include "alformatzsv.hpp"
+#include "core/logging.h"
+#include "core/rtkit.hpp"
+#include "dlopennote.hpp"
+#include "dynload.hpp"
+#include "expected.hpp"
 #include "gsl/gsl"
-#include "logging.h"
 #endif
 
 namespace {

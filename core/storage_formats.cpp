@@ -1,10 +1,18 @@
 
 #include "config.h"
 
-#include "storage_formats.h"
+#if HAVE_CXXMODULES
+import common.std;
+
+import core.storage_formats;
+
+#else
 
 #include <cstdint>
 #include <string_view>
+
+#include "core/storage_formats.hpp"
+#endif
 
 namespace {
 using namespace std::string_view_literals;

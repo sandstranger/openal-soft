@@ -57,15 +57,6 @@
 
 #include "config.h"
 
-#include "pffft.h"
-
-#include <bit>
-#include <cstdint>
-#include <cstdlib>
-#include <memory>
-#include <span>
-#include <vector>
-
 #include "opthelper_macros.hpp"
 #include "pragmadefs.h"
 
@@ -113,6 +104,7 @@ import common.std;
 
 import fmtlib;
 import gsl;
+import pffft;
 import zudl;
 #include "gsl_macros.hpp"
 
@@ -120,14 +112,20 @@ import zudl;
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <new>
 #include <numbers>
+#include <span>
 #include <utility>
+#include <vector>
 
 #include "fmt/format.h"
 #include "fmt/ranges.h"
 #include "gsl/gsl"
+#include "pffft.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -151,42 +149,51 @@ namespace {
 #if USE_ALTIVEC
 using v4sf = vector float;
 constexpr auto SimdSize = 4u;
-FORCE_INLINE auto vzero() noexcept -> v4sf { return (vector float)vec_splat_u8(0); }
-FORCE_INLINE auto vmul(v4sf a, v4sf b) noexcept -> v4sf { return vec_madd(a, b, vzero()); }
-FORCE_INLINE auto vadd(v4sf a, v4sf b) noexcept -> v4sf { return vec_add(a, b); }
-FORCE_INLINE auto vmadd(v4sf a, v4sf b, v4sf c) noexcept -> v4sf { return vec_madd(a, b, c); }
-FORCE_INLINE auto vsub(v4sf a, v4sf b) noexcept -> v4sf { return vec_sub(a, b); }
-FORCE_INLINE auto ld_ps1(float a) noexcept -> v4sf { return vec_splats(a); }
+[[nodiscard]] FORCE_INLINE auto vzero() noexcept -> v4sf { return (vector float)vec_splat_u8(0); }
+[[nodiscard]] FORCE_INLINE
+auto vmul(v4sf const a, v4sf const b) noexcept -> v4sf { return vec_madd(a, b, vzero()); }
+[[nodiscard]] FORCE_INLINE
+auto vadd(v4sf const a, v4sf const b) noexcept -> v4sf { return vec_add(a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vmadd(v4sf const a, v4sf const b, v4sf const c) noexcept -> v4sf { return vec_madd(a, b, c); }
+[[nodiscard]] FORCE_INLINE
+auto vsub(v4sf const a, v4sf const b) noexcept -> v4sf { return vec_sub(a, b); }
+[[nodiscard]] FORCE_INLINE auto ld_ps1(float const a) noexcept -> v4sf { return vec_splats(a); }
 
-FORCE_INLINE auto vset4(float a, float b, float c, float d) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vset4(float const a, float const b, float const c, float const d) noexcept -> v4sf
 {
     /* There a more efficient way to do this? */
     alignas(16) auto vals = std::array{a, b, c, d};
     return vec_ld(0, vals.data());
 }
-FORCE_INLINE auto vinsert0(v4sf v, float a) noexcept -> v4sf { return vec_insert(a, v, 0); }
-FORCE_INLINE auto vextract0(v4sf v) noexcept -> float { return vec_extract(v, 0); }
+[[nodiscard]] FORCE_INLINE
+auto vinsert0(v4sf const v, float const a) noexcept -> v4sf { return vec_insert(a, v, 0); }
+[[nodiscard]] FORCE_INLINE
+auto vextract0(v4sf const v) noexcept -> float { return vec_extract(v, 0); }
 
-FORCE_INLINE auto vswaphl(v4sf a, v4sf b) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE auto vswaphl(v4sf const a, v4sf const b) noexcept -> v4sf
 { return vec_perm(a,b, (vector unsigned char){16,17,18,19,20,21,22,23,8,9,10,11,12,13,14,15}); }
 
-FORCE_INLINE void interleave2(v4sf in1, v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto interleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     out1 = vec_mergeh(in1, in2);
     out2 = vec_mergel(in1, in2);
 }
-FORCE_INLINE void uninterleave2(v4sf in1, v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto uninterleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     out1 = vec_perm(in1, in2, (vector unsigned char){0,1,2,3,8,9,10,11,16,17,18,19,24,25,26,27});
     out2 = vec_perm(in1, in2, (vector unsigned char){4,5,6,7,12,13,14,15,20,21,22,23,28,29,30,31});
 }
 
-FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
+FORCE_INLINE auto vtranspose4(v4sf& x0, v4sf& x1, v4sf& x2, v4sf& x3) noexcept -> void
 {
-    auto y0 = vec_mergeh(x0, x2);
-    auto y1 = vec_mergel(x0, x2);
-    auto y2 = vec_mergeh(x1, x3);
-    auto y3 = vec_mergel(x1, x3);
+    auto const y0 = vec_mergeh(x0, x2);
+    auto const y1 = vec_mergel(x0, x2);
+    auto const y2 = vec_mergeh(x1, x3);
+    auto const y3 = vec_mergel(x1, x3);
     x0 = vec_mergeh(y0, y2);
     x1 = vec_mergel(y0, y2);
     x2 = vec_mergeh(y1, y3);
@@ -200,14 +207,20 @@ FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
 
 using v4sf = float32x4_t;
 constexpr auto SimdSize = 4u;
-FORCE_INLINE auto vzero() noexcept -> v4sf { return vdupq_n_f32(0.0f); }
-FORCE_INLINE auto vmul(v4sf a, v4sf b) noexcept -> v4sf { return vmulq_f32(a, b); }
-FORCE_INLINE auto vadd(v4sf a, v4sf b) noexcept -> v4sf { return vaddq_f32(a, b); }
-FORCE_INLINE auto vmadd(v4sf a, v4sf b, v4sf c) noexcept -> v4sf { return vmlaq_f32(c, a, b); }
-FORCE_INLINE auto vsub(v4sf a, v4sf b) noexcept -> v4sf { return vsubq_f32(a, b); }
-FORCE_INLINE auto ld_ps1(float a) noexcept -> v4sf { return vdupq_n_f32(a); }
+[[nodiscard]] FORCE_INLINE auto vzero() noexcept -> v4sf { return vdupq_n_f32(0.0f); }
+[[nodiscard]] FORCE_INLINE
+auto vmul(v4sf const a, v4sf const b) noexcept -> v4sf { return vmulq_f32(a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vadd(v4sf const a, v4sf const b) noexcept -> v4sf { return vaddq_f32(a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vmadd(v4sf const a, v4sf const b, v4sf const c) noexcept -> v4sf
+{ return vmlaq_f32(c, a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vsub(v4sf const a, v4sf const b) noexcept -> v4sf { return vsubq_f32(a, b); }
+[[nodiscard]] FORCE_INLINE auto ld_ps1(float const a) noexcept -> v4sf { return vdupq_n_f32(a); }
 
-FORCE_INLINE auto vset4(float a, float b, float c, float d) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vset4(float const a, float const b, float const c, float const d) noexcept -> v4sf
 {
     auto ret = vmovq_n_f32(a);
     ret = vsetq_lane_f32(b, ret, 1);
@@ -215,28 +228,31 @@ FORCE_INLINE auto vset4(float a, float b, float c, float d) noexcept -> v4sf
     ret = vsetq_lane_f32(d, ret, 3);
     return ret;
 }
-FORCE_INLINE auto vinsert0(v4sf v, float a) noexcept -> v4sf
-{ return vsetq_lane_f32(a, v, 0); }
-FORCE_INLINE auto vextract0(v4sf v) noexcept -> float
-{ return vgetq_lane_f32(v, 0); }
+[[nodiscard]] FORCE_INLINE
+auto vinsert0(v4sf const v, float const a) noexcept -> v4sf { return vsetq_lane_f32(a, v, 0); }
+[[nodiscard]] FORCE_INLINE
+auto vextract0(v4sf const v) noexcept -> float { return vgetq_lane_f32(v, 0); }
 
-FORCE_INLINE auto vswaphl(v4sf a, v4sf b) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vswaphl(v4sf const a, v4sf const b) noexcept -> v4sf
 { return vcombine_f32(vget_low_f32(b), vget_high_f32(a)); }
 
-FORCE_INLINE void interleave2(v4sf in1, v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto interleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     auto tmp = vzipq_f32(in1, in2);
     out1 = tmp.val[0];
     out2 = tmp.val[1];
 }
-FORCE_INLINE void uninterleave2(v4sf in1, v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto uninterleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     auto tmp = vuzpq_f32(in1, in2);
     out1 = tmp.val[0];
     out2 = tmp.val[1];
 }
 
-FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
+FORCE_INLINE auto vtranspose4(v4sf& x0, v4sf& x1, v4sf& x2, v4sf& x3) noexcept -> void
 {
     /* marginally faster version:
      * asm("vtrn.32 %q0, %q1;\n"
@@ -245,10 +261,10 @@ FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
      *     "vswp %f1, %e3"
      *     : "+w"(x0), "+w"(x1), "+w"(x2), "+w"(x3)::);
      */
-    auto t0_ = vzipq_f32(x0, x2);
-    auto t1_ = vzipq_f32(x1, x3);
-    auto u0_ = vzipq_f32(t0_.val[0], t1_.val[0]);
-    auto u1_ = vzipq_f32(t0_.val[1], t1_.val[1]);
+    auto const t0_ = vzipq_f32(x0, x2);
+    auto const t1_ = vzipq_f32(x1, x3);
+    auto const u0_ = vzipq_f32(t0_.val[0], t1_.val[0]);
+    auto const u1_ = vzipq_f32(t0_.val[1], t1_.val[1]);
     x0 = u0_.val[0];
     x1 = u0_.val[1];
     x2 = u1_.val[0];
@@ -266,36 +282,45 @@ using v4sf = __m128;
  * with its 256-bit vectors.
  */
 constexpr auto SimdSize = 4u;
-FORCE_INLINE auto vzero() noexcept -> v4sf { return _mm_setzero_ps(); }
-FORCE_INLINE auto vmul(v4sf a, v4sf b) noexcept -> v4sf { return _mm_mul_ps(a, b); }
-FORCE_INLINE auto vadd(v4sf a, v4sf b) noexcept -> v4sf { return _mm_add_ps(a, b); }
-FORCE_INLINE auto vmadd(v4sf a, v4sf b, v4sf c) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE auto vzero() noexcept -> v4sf { return _mm_setzero_ps(); }
+[[nodiscard]] FORCE_INLINE
+auto vmul(v4sf const a, v4sf const b) noexcept -> v4sf { return _mm_mul_ps(a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vadd(v4sf const a, v4sf const b) noexcept -> v4sf { return _mm_add_ps(a, b); }
+[[nodiscard]] FORCE_INLINE
+auto vmadd(v4sf const a, v4sf const b, v4sf const c) noexcept -> v4sf
 { return _mm_add_ps(_mm_mul_ps(a,b), c); }
-FORCE_INLINE auto vsub(v4sf a, v4sf b) noexcept -> v4sf { return _mm_sub_ps(a, b); }
-FORCE_INLINE auto ld_ps1(float a) noexcept -> v4sf { return _mm_set1_ps(a); }
+[[nodiscard]] FORCE_INLINE
+auto vsub(v4sf const a, v4sf const b) noexcept -> v4sf { return _mm_sub_ps(a, b); }
+[[nodiscard]] FORCE_INLINE auto ld_ps1(float const a) noexcept -> v4sf { return _mm_set1_ps(a); }
 
-FORCE_INLINE auto vset4(float a, float b, float c, float d) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vset4(float const a, float const b, float const c, float const d) noexcept -> v4sf
 { return _mm_setr_ps(a, b, c, d); }
-FORCE_INLINE auto vinsert0(const v4sf v, const float a) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vinsert0(v4sf const v, float const a) noexcept -> v4sf
 { return _mm_move_ss(v, _mm_set_ss(a)); }
-FORCE_INLINE auto vextract0(v4sf v) noexcept -> float
-{ return _mm_cvtss_f32(v); }
+[[nodiscard]] FORCE_INLINE
+auto vextract0(v4sf const v) noexcept -> float { return _mm_cvtss_f32(v); }
 
-FORCE_INLINE auto vswaphl(v4sf a, v4sf b) noexcept -> v4sf
+[[nodiscard]] FORCE_INLINE
+auto vswaphl(v4sf const a, v4sf const b) noexcept -> v4sf
 { return _mm_shuffle_ps(b, a, _MM_SHUFFLE(3,2,1,0)); }
 
-FORCE_INLINE void interleave2(const v4sf in1, const v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto interleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     out1 = _mm_unpacklo_ps(in1, in2);
     out2 = _mm_unpackhi_ps(in1, in2);
 }
-FORCE_INLINE void uninterleave2(v4sf in1, v4sf in2, v4sf &out1, v4sf &out2) noexcept
+FORCE_INLINE
+auto uninterleave2(v4sf const in1, v4sf const in2, v4sf& out1, v4sf& out2) noexcept -> void
 {
     out1 = _mm_shuffle_ps(in1, in2, _MM_SHUFFLE(2,0,2,0));
     out2 = _mm_shuffle_ps(in1, in2, _MM_SHUFFLE(3,1,3,1));
 }
 
-FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
+FORCE_INLINE auto vtranspose4(v4sf& x0, v4sf& x1, v4sf& x2, v4sf& x3) noexcept -> void
 { _MM_TRANSPOSE4_PS(x0, x1, x2, x3); }
 
 /*
@@ -303,39 +328,39 @@ FORCE_INLINE void vtranspose4(v4sf &x0, v4sf &x1, v4sf &x2, v4sf &x3) noexcept
  */
 #else
 
-using v4sf [[gnu::aligned(16)]] = std::array<float, 4>;
+using v4sf GNU_ALIGNED(16) = std::array<float, 4>;
 constexpr auto SimdSize = 4u;
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vzero() noexcept -> v4sf { return v4sf{0.0f, 0.0f, 0.0f, 0.0f}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vmul(v4sf const a, v4sf const b) noexcept -> v4sf
 { return v4sf{a[0]*b[0], a[1]*b[1], a[2]*b[2], a[3]*b[3]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vadd(v4sf const a, v4sf const b) noexcept -> v4sf
 { return v4sf{a[0]+b[0], a[1]+b[1], a[2]+b[2], a[3]+b[3]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vmadd(v4sf const a, v4sf const b, v4sf const c) noexcept -> v4sf
 { return v4sf{a[0]*b[0] + c[0], a[1]*b[1] + c[1], a[2]*b[2] + c[2], a[3]*b[3] + c[3]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vsub(v4sf const a, v4sf const b) noexcept -> v4sf
 { return v4sf{a[0]-b[0], a[1]-b[1], a[2]-b[2], a[3]-b[3]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto ld_ps1(float const a) noexcept -> v4sf { return v4sf{a, a, a, a}; }
 
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vset4(float const a, float const b, float const c, float const d) noexcept -> v4sf
 { return v4sf{a, b, c, d}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vinsert0(v4sf const v, float const a) noexcept -> v4sf { return v4sf{a, v[1], v[2], v[3]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vextract0(v4sf const v) noexcept -> float { return v[0]; }
 
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto unpacklo(v4sf const a, v4sf const b) noexcept -> v4sf { return v4sf{a[0], b[0], a[1], b[1]}; }
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto unpackhi(v4sf const a, v4sf const b) noexcept -> v4sf { return v4sf{a[2], b[2], a[3], b[3]}; }
 
-FORCE_INLINE constexpr
+[[nodiscard]] FORCE_INLINE constexpr
 auto vswaphl(v4sf const a, v4sf const b) noexcept -> v4sf { return v4sf{b[0], b[1], a[2], a[3]}; }
 
 FORCE_INLINE constexpr
@@ -365,11 +390,19 @@ auto vtranspose4(v4sf& x0, v4sf& x1, v4sf& x2, v4sf& x3) noexcept -> void
 }
 #endif
 
-[[maybe_unused, nodiscard]] inline
-auto valigned(const float *ptr) noexcept -> bool
+template<typename T> requires(std::is_same_v<std::remove_const_t<T>, float>)
+    [[maybe_unused, nodiscard]] inline
+auto valigned(T* ptr) noexcept
 {
-    constexpr auto alignmask = uintptr_t{SimdSize*sizeof(float) - 1};
-    return (std::bit_cast<uintptr_t>(ptr) & alignmask) == 0;
+    constexpr auto alignmask = std::uintptr_t{SimdSize*sizeof(float) - 1};
+    /* NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast) */
+    Expects((reinterpret_cast<std::uintptr_t>(ptr) & alignmask) == 0);
+    DIAGNOSTIC_PUSH
+    std_pragma("GCC diagnostic ignored \"-Wignored-attributes\"")
+    using ret_t = std::conditional_t<std::is_const_v<T>, v4sf const, v4sf>;
+    DIAGNOSTIC_POP
+    return reinterpret_cast<std::add_pointer_t<ret_t>>(ptr);
+    /* NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast) */
 }
 
 #else
@@ -386,13 +419,13 @@ FORCE_INLINE constexpr auto ld_ps1(float a) noexcept -> v4sf { return a; }
 #endif
 
 // shortcuts for complex multiplications
-FORCE_INLINE void vcplxmul(v4sf &ar, v4sf &ai, v4sf const br, v4sf const bi) noexcept
+FORCE_INLINE auto vcplxmul(v4sf& ar, v4sf& ai, v4sf const br, v4sf const bi) noexcept -> void
 {
     auto const tmp = vmul(ar, bi);
     ar = vsub(vmul(ar, br), vmul(ai, bi));
     ai = vmadd(ai, br, tmp);
 }
-FORCE_INLINE void vcplxmulconj(v4sf &ar, v4sf &ai, v4sf const br, v4sf const bi) noexcept
+FORCE_INLINE auto vcplxmulconj(v4sf& ar, v4sf& ai, v4sf const br, v4sf const bi) noexcept -> void
 {
     auto const tmp = vmul(ar, bi);
     ar = vmadd(ai, bi, vmul(ar, br));
@@ -486,7 +519,8 @@ constexpr auto V4sfAlignVal = gsl::narrow<std::align_val_t>(V4sfAlignment);
 /*
   passf2 and passb2 has been merged here, fsign = -1 for passf2, +1 for passb2
 */
-NOINLINE void passf2_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
+NOINLINE
+void passf2_ps(const std::size_t ido, const std::size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
     const float *const wa1, const float fsign)
 {
     const auto l1ido = l1*ido;
@@ -523,7 +557,8 @@ NOINLINE void passf2_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf 
 /*
   passf3 and passb3 has been merged here, fsign = -1 for passf3, +1 for passb3
 */
-NOINLINE void passf3_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
+NOINLINE
+void passf3_ps(const std::size_t ido, const std::size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
     const float *const wa1, const float fsign)
 {
     Expects(ido > 2);
@@ -562,7 +597,8 @@ NOINLINE void passf3_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf 
     }
 } /* passf3 */
 
-NOINLINE void passf4_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
+NOINLINE
+void passf4_ps(const std::size_t ido, const std::size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
     const float *const wa1, const float fsign)
 {
     /* fsign == -1 for forward transform and +1 for backward transform */
@@ -642,7 +678,8 @@ NOINLINE void passf4_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf 
 /*
  * passf5 and passb5 has been merged here, fsign = -1 for passf5, +1 for passb5
  */
-NOINLINE void passf5_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
+NOINLINE
+void passf5_ps(const std::size_t ido, const std::size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
     const float *const wa1, const float fsign)
 {
     const auto tr11 = ld_ps1(0.309016994374947f);
@@ -650,9 +687,9 @@ NOINLINE void passf5_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf 
     const auto ti11 = ld_ps1(0.951056516295154f*fsign);
     const auto ti12 = ld_ps1(0.587785252292473f*fsign);
 
-    auto cc_ref = [&cc,ido](size_t a_1, size_t a_2) noexcept -> auto&
+    auto cc_ref = [&cc,ido](std::size_t const a_1, std::size_t const a_2) noexcept -> auto&
     { return cc[(a_2-1)*ido + a_1 + 1]; };
-    auto ch_ref = [&ch,ido,l1](size_t a_1, size_t a_3) noexcept -> auto&
+    auto ch_ref = [&ch,ido,l1](std::size_t const a_1, std::size_t const a_3) noexcept -> auto&
     { return ch[(a_3-1)*l1*ido + a_1 + 1]; };
 
     Expects(ido > 2);
@@ -714,7 +751,8 @@ NOINLINE void passf5_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf 
     }
 }
 
-NOINLINE void radf2_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc,
+NOINLINE
+void radf2_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
     v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto l1ido = l1*ido;
@@ -756,7 +794,8 @@ NOINLINE void radf2_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT c
 } /* radf2 */
 
 
-NOINLINE void radb2_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
+NOINLINE
+void radb2_ps(const std::size_t ido, const std::size_t l1, const v4sf *cc, v4sf *RESTRICT ch,
     const float *const wa1)
 {
     const auto l1ido = l1*ido;
@@ -801,8 +840,8 @@ NOINLINE void radb2_ps(const size_t ido, const size_t l1, const v4sf *cc, v4sf *
     }
 } /* radb2 */
 
-void radf3_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *RESTRICT ch,
-    const float *const wa1)
+void radf3_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
+    v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto taur = ld_ps1(-0.5f);
     const auto taui = ld_ps1(0.866025403784439f);
@@ -851,8 +890,8 @@ void radf3_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *
 } /* radf3 */
 
 
-void radb3_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *RESTRICT ch,
-    const float *const wa1)
+void radb3_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
+    v4sf *RESTRICT ch, const float *const wa1)
 {
     constexpr auto taur = -0.5f;
     constexpr auto taui = 0.866025403784439f;
@@ -902,7 +941,8 @@ void radb3_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *
     }
 } /* radb3 */
 
-NOINLINE void radf4_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc,
+NOINLINE
+void radf4_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
     v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto l1ido = l1*ido;
@@ -1000,7 +1040,8 @@ NOINLINE void radf4_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT c
 } /* radf4 */
 
 
-NOINLINE void radb4_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc,
+NOINLINE
+void radb4_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
     v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto two = ld_ps1(2.0f);
@@ -1093,17 +1134,19 @@ NOINLINE void radb4_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT c
     }
 } /* radb4 */
 
-void radf5_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *RESTRICT ch,
-    const float *const wa1)
+void radf5_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
+    v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto tr11 = ld_ps1(0.309016994374947f);
     const auto ti11 = ld_ps1(0.951056516295154f);
     const auto tr12 = ld_ps1(-0.809016994374947f);
     const auto ti12 = ld_ps1(0.587785252292473f);
 
-    auto cc_ref = [&cc,l1,ido](size_t a_1, size_t a_2, size_t a_3) noexcept -> auto&
+    auto cc_ref = [&cc, l1, ido](std::size_t const a_1, std::size_t const a_2,
+        std::size_t const a_3) noexcept -> auto&
     { return cc[(a_3*l1 + a_2)*ido + a_1]; };
-    auto ch_ref = [&ch,ido](size_t a_1, size_t a_2, size_t a_3) noexcept -> auto&
+    auto ch_ref = [&ch, ido](std::size_t const a_1, std::size_t const a_2, std::size_t const a_3)
+        noexcept -> auto&
     { return ch[(a_3*5 + a_2)*ido + a_1]; };
 
     /* Parameter adjustments */
@@ -1126,7 +1169,6 @@ void radf5_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *
         ch_ref(1, 3, k)   = vmadd(ti11, ci5, vmul(ti12, ci4));
         ch_ref(ido, 4, k) = vadd(cc_ref(1, k, 1), vmadd(tr12, cr2, vmul(tr11, cr3)));
         ch_ref(1, 5, k)   = vsub(vmul(ti12, ci5), vmul(ti11, ci4));
-        //fmt::println("pffft: radf5, k={} ch_ref={:f}, ci4={:f}", k, ch_ref(1, 5, k), ci4);
     }
     if(ido == 1)
         return;
@@ -1179,17 +1221,19 @@ void radf5_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *
     }
 } /* radf5 */
 
-void radb5_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *RESTRICT ch,
-    const float *const wa1)
+void radb5_ps(const std::size_t ido, const std::size_t l1, const v4sf *RESTRICT cc,
+    v4sf *RESTRICT ch, const float *const wa1)
 {
     const auto tr11 = ld_ps1(0.309016994374947f);
     const auto ti11 = ld_ps1(0.951056516295154f);
     const auto tr12 = ld_ps1(-0.809016994374947f);
     const auto ti12 = ld_ps1(0.587785252292473f);
 
-    auto cc_ref = [&cc,ido](size_t a_1, size_t a_2, size_t a_3) noexcept -> auto&
+    auto cc_ref = [&cc, ido](std::size_t const a_1, std::size_t const a_2, std::size_t const a_3)
+        noexcept -> auto&
     { return cc[(a_3*5 + a_2)*ido + a_1]; };
-    auto ch_ref = [&ch,ido,l1](size_t a_1, size_t a_2, size_t a_3) noexcept -> auto&
+    auto ch_ref = [&ch, ido, l1](std::size_t const a_1, std::size_t const a_2,
+        std::size_t const a_3) noexcept -> auto&
     { return ch[(a_3*l1 + a_2)*ido + a_1]; };
 
     /* Parameter adjustments */
@@ -1265,21 +1309,22 @@ void radb5_ps(const size_t ido, const size_t l1, const v4sf *RESTRICT cc, v4sf *
     }
 } /* radb5 */
 
-NOINLINE auto rfftf1_ps(const size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
+NOINLINE
+auto rfftf1_ps(const std::size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
     const float *wa, const std::span<unsigned const, 15> ifac) -> v4sf*
 {
     Expects(work1 != work2);
 
     const auto *in = input_readonly;
     auto *out = in == work2 ? work1 : work2;
-    const auto nf = size_t{ifac[1]};
+    const auto nf = std::size_t{ifac[1]};
     auto l2 = n;
     auto iw = n - 1_uz;
     auto k1 = 1_uz;
     while(true)
     {
         const auto kh = nf - k1;
-        const auto ip = size_t{ifac[kh + 2]};
+        const auto ip = std::size_t{ifac[kh + 2]};
         const auto l1 = l2 / ip;
         const auto ido = n / l2;
         iw -= (ip - 1)*ido;
@@ -1308,20 +1353,21 @@ NOINLINE auto rfftf1_ps(const size_t n, const v4sf *input_readonly, v4sf *work1,
     }
 } /* rfftf1 */
 
-NOINLINE v4sf *rfftb1_ps(const size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
+NOINLINE
+v4sf *rfftb1_ps(const std::size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
     const float *wa, const std::span<unsigned const, 15> ifac)
 {
     Expects(work1 != work2);
 
     const auto *in = input_readonly;
     auto *out = in == work2 ? work1 : work2;
-    const auto nf = size_t{ifac[1]};
+    const auto nf = std::size_t{ifac[1]};
     auto l1 = 1_uz;
     auto iw = 0_uz;
     auto k1 = 1_uz;
     while(true)
     {
-        const auto ip = size_t{ifac[k1 + 1]};
+        const auto ip = std::size_t{ifac[k1 + 1]};
         const auto l2 = ip * l1;
         const auto ido = n / l2;
         switch(ip)
@@ -1351,20 +1397,20 @@ NOINLINE v4sf *rfftb1_ps(const size_t n, const v4sf *input_readonly, v4sf *work1
     }
 }
 
-v4sf *cfftf1_ps(const size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
+v4sf *cfftf1_ps(const std::size_t n, const v4sf *input_readonly, v4sf *work1, v4sf *work2,
     const float *wa, const std::span<unsigned const, 15> ifac, const float fsign)
 {
     Expects(work1 != work2);
 
     const auto *in = input_readonly;
     auto *out = in == work2 ? work1 : work2;
-    const auto nf = size_t{ifac[1]};
+    const auto nf = std::size_t{ifac[1]};
     auto l1 = 1_uz;
     auto iw = 0_uz;
     auto k1 = 2_uz;
     while(true)
     {
-        const auto ip = size_t{ifac[k1]};
+        const auto ip = std::size_t{ifac[k1]};
         const auto l2 = ip * l1;
         const auto ido = n / l2;
         const auto idot = ido + ido;
@@ -1605,7 +1651,7 @@ void PFFFTSetupDeleter::operator()(gsl::owner<PFFFT_Setup*> setup) const noexcep
 namespace {
 
 /* [0 0 1 2 3 4 5 6 7 8] -> [0 8 7 6 5 4 3 2 1] */
-void reversed_copy(const size_t N, const v4sf *in, const int in_stride, v4sf *RESTRICT out)
+void reversed_copy(const std::size_t N, const v4sf *in, const int in_stride, v4sf *RESTRICT out)
 {
     auto g0 = v4sf{};
     auto g1 = v4sf{};
@@ -1626,7 +1672,7 @@ void reversed_copy(const size_t N, const v4sf *in, const int in_stride, v4sf *RE
     *--out = vswaphl(g1, g0);
 }
 
-void unreversed_copy(const size_t N, const v4sf *in, v4sf *RESTRICT out, const int out_stride)
+void unreversed_copy(const std::size_t N, const v4sf *in, v4sf *RESTRICT out, const int out_stride)
 {
     auto g0 = in[0];
     auto g1 = g0;
@@ -1648,11 +1694,12 @@ void unreversed_copy(const size_t N, const v4sf *in, v4sf *RESTRICT out, const i
     uninterleave2(h0, g1, out[0], out[1]);
 }
 
-void pffft_cplx_finalize(const size_t Ncvec, const v4sf *in, v4sf *RESTRICT out, const v4sf *e)
+void pffft_cplx_finalize(const std::size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
+    const v4sf *e)
 {
     Expects(in != out);
 
-    const auto dk = size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
+    const auto dk = std::size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
     for(auto k = 0_uz;k < dk;++k)
     {
         auto r0 = in[8*k + 0];
@@ -1711,12 +1758,13 @@ void pffft_cplx_finalize(const size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
     }
 }
 
-void pffft_cplx_preprocess(const size_t Ncvec, const v4sf *in, v4sf *RESTRICT out, const v4sf *e)
+void pffft_cplx_preprocess(const std::size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
+    const v4sf *e)
 {
     Expects(in != out);
 
-    const auto dk = size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
-    for(size_t k{0};k < dk;++k)
+    const auto dk = std::size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
+    for(auto k = 0_uz;k < dk;++k)
     {
         auto r0 = in[8*k + 0];
         auto i0 = in[8*k + 1];
@@ -1790,15 +1838,9 @@ FORCE_INLINE void pffft_real_finalize_4x4(const v4sf *in0, const v4sf *in1, cons
      * [0   0   0   0  -1   1  -1   1]   [i3]
      */
 
-    //cerr << "matrix initial, before e , REAL:\n 1: " << r0 << "\n 1: " << r1 << "\n 1: " << r2 << "\n 1: " << r3 << "\n";
-    //cerr << "matrix initial, before e, IMAG :\n 1: " << i0 << "\n 1: " << i1 << "\n 1: " << i2 << "\n 1: " << i3 << "\n";
-
     vcplxmul(r1, i1, e[0], e[1]);
     vcplxmul(r2, i2, e[2], e[3]);
     vcplxmul(r3, i3, e[4], e[5]);
-
-    //cerr << "matrix initial, real part:\n 1: " << r0 << "\n 1: " << r1 << "\n 1: " << r2 << "\n 1: " << r3 << "\n";
-    //cerr << "matrix initial, imag part:\n 1: " << i0 << "\n 1: " << i1 << "\n 1: " << i2 << "\n 1: " << i3 << "\n";
 
     auto sr0 = vadd(r0, r2);
     auto dr0 = vsub(r0, r2);
@@ -1828,18 +1870,19 @@ FORCE_INLINE void pffft_real_finalize_4x4(const v4sf *in0, const v4sf *in1, cons
     *out++ = i3;
 }
 
-NOINLINE void pffft_real_finalize(const size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
+NOINLINE
+void pffft_real_finalize(const std::size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
     const v4sf *e)
 {
     constexpr auto s = std::numbers::sqrt2_v<float>/2.0f;
 
     Expects(in != out);
-    const auto dk = size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
+    const auto dk = std::size_t{Ncvec / SimdSize}; // number of 4x4 matrix blocks
     /* fftpack order is f0r f1r f1i f2r f2i ... f(n-1)r f(n-1)i f(n)r */
 
     const auto zero = vzero();
-    const auto cr = std::bit_cast<std::array<float,SimdSize>>(in[0]);
-    const auto ci = std::bit_cast<std::array<float,SimdSize>>(in[Ncvec*2-1]);
+    const auto cr = std::bit_cast<std::array<float, SimdSize>>(in[0]);
+    const auto ci = std::bit_cast<std::array<float, SimdSize>>(in[Ncvec*2-1]);
     pffft_real_finalize_4x4(&zero, &zero, in+1, e, out);
 
     /* [cr0 cr1 cr2 cr3 ci0 ci1 ci2 ci3]
@@ -1929,13 +1972,14 @@ FORCE_INLINE void pffft_real_preprocess_4x4(const v4sf *in, const v4sf *e, v4sf 
     *out = i3;
 }
 
-NOINLINE void pffft_real_preprocess(const size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
+NOINLINE
+void pffft_real_preprocess(const std::size_t Ncvec, const v4sf *in, v4sf *RESTRICT out,
     const v4sf *e)
 {
     constexpr auto sqrt2 = std::numbers::sqrt2_v<float>;
 
     Expects(in != out);
-    const auto dk = size_t{Ncvec/SimdSize}; // number of 4x4 matrix blocks
+    const auto dk = std::size_t{Ncvec / SimdSize}; // number of 4x4 matrix blocks
     /* fftpack order is f0r f1r f1i f2r f2i ... f(n-1)r f(n-1)i f(n)r */
 
     auto Xr = std::array<float,SimdSize>{};
@@ -1978,8 +2022,8 @@ NOINLINE void pffft_real_preprocess(const size_t Ncvec, const v4sf *in, v4sf *RE
 void pffft_zreorder_internal(const PFFFT_Setup *setup, const v4sf *vin, v4sf *RESTRICT vout,
     pffft_direction_t direction)
 {
-    const auto N = size_t{setup->N};
-    const auto Ncvec = size_t{setup->Ncvec};
+    const auto N = std::size_t{setup->N};
+    const auto Ncvec = std::size_t{setup->Ncvec};
     if(setup->transform == PFFFT_REAL)
     {
         const auto dk = N/32;
@@ -2031,7 +2075,7 @@ void pffft_transform_internal(const PFFFT_Setup *setup, const v4sf *vinput, v4sf
     Expects(scratch != nullptr);
     Expects(voutput != scratch);
 
-    const auto Ncvec = size_t{setup->Ncvec};
+    const auto Ncvec = std::size_t{setup->Ncvec};
     const auto nf_odd = (setup->ifac[1]&1) != 0;
 
     auto const buff = std::array{voutput, scratch};
@@ -2044,7 +2088,7 @@ void pffft_transform_internal(const PFFFT_Setup *setup, const v4sf *vinput, v4sf
      * with an aligned attribute. Even std::assume_aligned<16>(...) fails to
      * suppress the warning.
      */
-    std_pragma("GCC diagnostic ignored \"-Walign-mismatch\"")
+    std_pragma("clang diagnostic ignored \"-Walign-mismatch\"")
 #endif
     if(direction == PFFFT_FORWARD)
     {
@@ -2118,7 +2162,7 @@ void pffft_transform_internal(const PFFFT_Setup *setup, const v4sf *vinput, v4sf
 void pffft_zconvolve_scale_accumulate_internal(const PFFFT_Setup *s, const v4sf *RESTRICT va,
     const v4sf *RESTRICT vb, v4sf *RESTRICT vab, float scaling)
 {
-    const auto Ncvec = size_t{s->Ncvec};
+    const auto Ncvec = std::size_t{s->Ncvec};
 
 #ifdef __arm__
     __builtin_prefetch(va);
@@ -2172,7 +2216,7 @@ void pffft_zconvolve_scale_accumulate_internal(const PFFFT_Setup *s, const v4sf 
 void pffft_zconvolve_accumulate_internal(const PFFFT_Setup *s, const v4sf *RESTRICT va,
     const v4sf *RESTRICT vb, v4sf *RESTRICT vab)
 {
-    const auto Ncvec = size_t{s->Ncvec};
+    const auto Ncvec = std::size_t{s->Ncvec};
 
 #ifdef __arm__
     __builtin_prefetch(va);
@@ -2224,53 +2268,38 @@ void pffft_zconvolve_accumulate_internal(const PFFFT_Setup *s, const v4sf *RESTR
 
 } // namespace
 
-/* NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast)
- * Without some way to "safely" reinterpret float buffers as SIMD float
- * vectors, these casts are needed.
- */
-void pffft_zreorder(const PFFFT_Setup *setup, const float *in, float *out,
-    pffft_direction_t direction) noexcept NONBLOCKING
+void pffft_zreorder(PFFFT_Setup const*const setup, float const*const in, float*const out,
+    pffft_direction_t const direction) noexcept NONBLOCKING
 {
     Expects(in != out);
-    Expects(valigned(in) && valigned(out));
-    pffft_zreorder_internal(setup, reinterpret_cast<const v4sf*>(in), reinterpret_cast<v4sf*>(out),
-        direction);
+    pffft_zreorder_internal(setup, valigned(in), valigned(out), direction);
 }
 
-void pffft_zconvolve_scale_accumulate(const PFFFT_Setup *s, const float *a, const float *b,
-    float *ab, float scaling) noexcept NONBLOCKING
+void pffft_zconvolve_scale_accumulate(PFFFT_Setup const*const s, float const*const a,
+    float const*const b, float*const ab, float const scaling) noexcept NONBLOCKING
 {
-    Expects(valigned(a) && valigned(b) && valigned(ab));
-    pffft_zconvolve_scale_accumulate_internal(s, reinterpret_cast<const v4sf*>(a),
-        reinterpret_cast<const v4sf*>(b), reinterpret_cast<v4sf*>(ab), scaling);
+    pffft_zconvolve_scale_accumulate_internal(s, valigned(a), valigned(b), valigned(ab), scaling);
 }
 
-void pffft_zconvolve_accumulate(const PFFFT_Setup *s, const float *a, const float *b, float *ab)
-    noexcept NONBLOCKING
+void pffft_zconvolve_accumulate(PFFFT_Setup const*const s, float const*const a,
+    float const*const b, float*const ab) noexcept NONBLOCKING
 {
-    Expects(valigned(a) && valigned(b) && valigned(ab));
-    pffft_zconvolve_accumulate_internal(s, reinterpret_cast<const v4sf*>(a),
-        reinterpret_cast<const v4sf*>(b), reinterpret_cast<v4sf*>(ab));
+    pffft_zconvolve_accumulate_internal(s, valigned(a), valigned(b), valigned(ab));
 }
 
-void pffft_transform(const PFFFT_Setup *setup, const float *input, float *output, float *work,
-    pffft_direction_t direction) noexcept NONBLOCKING
+void pffft_transform(PFFFT_Setup const*const setup, float const*const input, float*const output,
+    float*const work, pffft_direction_t const direction) noexcept NONBLOCKING
 {
-    Expects(valigned(input) && valigned(output) && valigned(work));
-    pffft_transform_internal(setup, reinterpret_cast<const v4sf*>(std::assume_aligned<16>(input)),
-        reinterpret_cast<v4sf*>(std::assume_aligned<16>(output)),
-        reinterpret_cast<v4sf*>(std::assume_aligned<16>(work)), direction, false);
+    pffft_transform_internal(setup, valigned(input), valigned(output), valigned(work), direction,
+        false);
 }
 
-void pffft_transform_ordered(const PFFFT_Setup *setup, const float *input, float *output,
-    float *work, pffft_direction_t direction) noexcept NONBLOCKING
+void pffft_transform_ordered(PFFFT_Setup const*const setup, float const*const input,
+    float*const output, float*const work, pffft_direction_t const direction) noexcept NONBLOCKING
 {
-    Expects(valigned(input) && valigned(output) && valigned(work));
-    pffft_transform_internal(setup, reinterpret_cast<const v4sf*>(std::assume_aligned<16>(input)),
-        reinterpret_cast<v4sf*>(std::assume_aligned<16>(output)),
-        reinterpret_cast<v4sf*>(std::assume_aligned<16>(work)), direction, true);
+    pffft_transform_internal(setup, valigned(input), valigned(output), valigned(work), direction,
+        true);
 }
-/* NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast) */
 
 #else // defined(PFFFT_SIMD_DISABLE)
 
@@ -2281,7 +2310,7 @@ namespace {
 void pffft_transform_internal(const PFFFT_Setup *setup, const float *input, float *output,
     float *scratch, const pffft_direction_t direction, bool ordered)
 {
-    const auto Ncvec = size_t{setup->Ncvec};
+    const auto Ncvec = std::size_t{setup->Ncvec};
     const auto nf_odd = (setup->ifac[1]&1) != 0;
 
     Expects(scratch != nullptr);
@@ -2333,7 +2362,7 @@ void pffft_transform_internal(const PFFFT_Setup *setup, const float *input, floa
 void pffft_zreorder(const PFFFT_Setup *setup, const float *in, float *RESTRICT out,
     pffft_direction_t direction) noexcept NONBLOCKING
 {
-    const auto N = size_t{setup->N};
+    const auto N = std::size_t{setup->N};
     if(setup->transform == PFFFT_COMPLEX)
     {
         for(auto k = 0_uz;k < 2*N;++k)
@@ -2360,7 +2389,7 @@ void pffft_zreorder(const PFFFT_Setup *setup, const float *in, float *RESTRICT o
 void pffft_zconvolve_scale_accumulate(const PFFFT_Setup *s, const float *a, const float *b,
     float *ab, float scaling) noexcept NONBLOCKING
 {
-    auto Ncvec = size_t{s->Ncvec};
+    auto const Ncvec = std::size_t{s->Ncvec};
 
     if(s->transform == PFFFT_REAL)
     {
@@ -2384,7 +2413,7 @@ void pffft_zconvolve_scale_accumulate(const PFFFT_Setup *s, const float *a, cons
 void pffft_zconvolve_accumulate(const PFFFT_Setup *s, const float *a, const float *b, float *ab)
     noexcept NONBLOCKING
 {
-    auto Ncvec = size_t{s->Ncvec};
+    auto const Ncvec = std::size_t{s->Ncvec};
 
     if(s->transform == PFFFT_REAL)
     {

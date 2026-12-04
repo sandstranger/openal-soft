@@ -63,8 +63,6 @@ int my_main(int, char**);
 #define main my_main
 
 #ifdef __cplusplus
-#include <cstdlib>
-#include <span>
 
 #if HAVE_CXXMODULES
 import common.std;
@@ -77,6 +75,7 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <span>
 #include <stdexcept>
 #include <string>
 

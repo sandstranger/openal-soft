@@ -20,15 +20,6 @@
 
 #include "config.h"
 
-#include <concepts>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <ranges>
-#include <span>
-#include <string_view>
-
-#include "alc/events.h"
 #include "pragmadefs.h"
 
 DIAGNOSTIC_PUSH
@@ -46,8 +37,10 @@ DIAGNOSTIC_POP;
 #if HAVE_CXXMODULES
 import common.std;
 
+import alc.events;
 import backends.base;
 import backends.exception;
+import core.devformat;
 import core.device;
 import core.logging;
 import format;
@@ -60,12 +53,21 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <memory>
+#include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "alc/backends/base.hpp"
 #include "alc/backends/exception.hpp"
+#include "alc/events.hpp"
 #include "alformat.hpp"
+#include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/logging.h"
 #include "gsl/gsl"

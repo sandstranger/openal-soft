@@ -20,18 +20,7 @@
 
 #include "config.h"
 
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <iterator>
-#include <memory>
-#include <ranges>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
-
 #include "alc/inprogext.h"
-#include "almalloc.h"
 #include "direct_defs.h"
 
 #if HAVE_CXXMODULES
@@ -42,6 +31,7 @@ import al.effects.handlers;
 import al.iface;
 import alc.context;
 import alc.device;
+import almalloc;
 import alstring;
 import core.effects.base;
 import core.except;
@@ -54,10 +44,19 @@ import zudl;
 #else
 
 #include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <new>
+#include <ranges>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "AL/al.h"
 #include "AL/alext.h"
@@ -67,6 +66,7 @@ import zudl;
 #include "al/effects/handlers.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "almalloc.hpp"
 #include "alstring.h"
 #include "core/effects/base.hpp"
 #include "core/except.hpp"
@@ -174,7 +174,6 @@ auto AllocEffect(al::Device& device) noexcept -> gsl::not_null<al::Effect*>
         [](EffectSubList const &slist) { return slist.mFreeMask != 0; });
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(device.EffectList.begin(), sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
-    ASSUME(slidx < 64);
 
     auto const effect = gsl::make_not_null(std::construct_at(&(*sublist->mEffects)[slidx]));
     InitEffectParams(*effect, AL_EFFECT_NULL);

@@ -99,15 +99,10 @@ namespace {
     constexpr auto WatchInterval = std::chrono::milliseconds{1000};
     constexpr auto StalledChecks = 3u;
 
-    /* A playing stream that underruns (the crackling heard) gets a bigger buffer, up to all it has.
-     * Still underrunning with all of it for this many checks in a row, it is opened again: some
-     * streams keep glitching after a long stall (the game loading right after the device opened)
-     * until they are reopened, which is what changing the output device in the game did by hand.
-     * Not again within the cooldown (checks), so a device too slow for the mix isn't reopened
-     * over and over.
+    /* A playing stream that underruns (the crackling heard) gets a bigger buffer, up to all it has:
+     * room for a mix that is late now and then. (Opening it again doesn't help: a mix too slow for
+     * the device underruns the new stream as much.)
      */
-    constexpr auto GlitchChecks = 3u;
-    constexpr auto GlitchReopenCooldown = 30u;
 
     /* A stream that can't be opened again right away (the audio system may not be ready yet, e.g.
      * right after a call) is tried again for as long as OpenAL wants it playing, waiting a little
@@ -174,8 +169,6 @@ namespace {
         /* Underruns: the stream they are counted for, its count at the last check */
         auto const *xrunStream = static_cast<oboe::AudioStream*>(nullptr);
         auto lastXRuns = int32_t{0};
-        auto glitchChecks = 0u;
-        auto glitchCooldown = 0u;
 
         while(!mQuit)
         {
@@ -234,16 +227,12 @@ namespace {
             {
                 stalledChecks = 0u;
 
-                if(glitchCooldown > 0u)
-                    --glitchCooldown;
-
                 if(mPlaying && state == oboe::StreamState::Started)
                 {
                     if(mStream.get() != xrunStream)
                     {
                         xrunStream = mStream.get();
                         lastXRuns = 0;
-                        glitchChecks = 0u;
                     }
 
                     /* (not counted by OpenSL ES: nothing to do there) */
@@ -253,26 +242,21 @@ namespace {
                         const auto newXRuns = xruns.value() - lastXRuns;
                         lastXRuns = xruns.value();
 
-                        if(newXRuns <= 0)
-                            glitchChecks = 0u;
-                        else if(const auto size = mStream->getBufferSizeInFrames(),
-                                capacity = mStream->getBufferCapacityInFrames(); size < capacity)
+                        const auto size = mStream->getBufferSizeInFrames();
+                        const auto capacity = mStream->getBufferCapacityInFrames();
+                        if(newXRuns > 0 && size < capacity)
                         {
                             const auto grown = std::min(size + std::max(mStream->getFramesPerBurst(),
                                 size/2), capacity);
                             if(const auto result = mStream->setBufferSizeInFrames(grown); result)
                                 WARN("Oboe stream underran {} times, buffer {} -> {} frames", newXRuns,
                                      size, result.value());
-                            glitchChecks = 0u;
                         }
-                        else if(++glitchChecks >= GlitchChecks && glitchCooldown == 0u)
+                        else if(newXRuns > 0)
                         {
-                            WARN("Oboe stream keeps underrunning with a full buffer ({} frames), opening it again",
+                            /* (the mix itself too slow for the device: told, nothing more to do here) */
+                            WARN("Oboe stream underran {} times with a full buffer ({} frames)", newXRuns,
                                  size);
-                            closeStream();
-                            glitchChecks = 0u;
-                            glitchCooldown = GlitchReopenCooldown;
-                            mReopenPending = true;
                         }
                     }
                 }

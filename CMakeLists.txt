@@ -782,7 +782,7 @@ set(COMMON_HDRS
     common/ringbuffer.hpp
     common/spanstream.hpp
     common/tss.hpp
-    common/vecmat.h
+    common/vecmat.hpp
     common/vector.hpp
     common/zstring_view.hpp
     common/zudl.hpp
@@ -825,6 +825,7 @@ if(HAVE_CXXMODULES)
         common/phase_shifter.cppm
         common/ringbuffer.cppm
         common/spanstream.cppm
+        common/vecmat.cppm
         common/vector.cppm
         common/zstring_view.cppm
         common/zudl.cppm
@@ -883,7 +884,7 @@ set(CORE_HDRS
     core/buffer_storage.h
     core/context.h
     core/converter.hpp
-    core/cpu_caps.h
+    core/cpu_caps.hpp
     core/cubic_defs.h
     core/cubic_tables.hpp
     core/decoderbase.hpp
@@ -892,11 +893,11 @@ set(CORE_HDRS
     core/effects/base.hpp
     core/effectslot.h
     core/encoderbase.hpp
-    core/filters/biquad.h
+    core/filters/biquad.hpp
     core/filters/nfc.h
-    core/filters/splitter.h
+    core/filters/splitter.hpp
     core/fmt_traits.hpp
-    core/fpu_ctrl.h
+    core/fpu_ctrl.hpp
     core/front_stablizer.hpp
     core/hrtf.hpp
     core/hrtf_loader.hpp
@@ -923,13 +924,17 @@ if(HAVE_CXXMODULES)
         core/buffer_storage.cppm
         core/context.cppm
         core/converter.cppm
+        core/cpu_caps.cppm
         core/cubic_tables.cppm
         core/devformat.cppm
         core/device.cppm
         core/effects/base.cppm
         core/effectslot.cppm
         core/except.cppm
+        core/filters/biquad.cppm
+        core/filters/splitter.cppm
         core/fmt_traits.cppm
+        core/fpu_ctrl.cppm
         core/front_stablizer.cppm
         core/helpers.cppm
         core/hrtf.cppm
@@ -1000,9 +1005,9 @@ list(APPEND CORE_SRCS
 list(APPEND CORE_HDRS
     core/mixer/defs.hpp
     core/mixer/hrtfbase.hpp
-    core/mixer/hrtfdefs.h)
+    core/mixer/hrtfdefs.hpp)
 if(HAVE_CXXMODULES)
-    list(APPEND CORE_MODS  core/mixer/defs.cppm core/mixer/hrtfbase.cppm)
+    list(APPEND CORE_MODS  core/mixer/defs.cppm core/mixer/hrtfbase.cppm core/mixer/hrtfdefs.cppm)
 endif()
 
 # AL and related routines
@@ -1069,7 +1074,8 @@ set(ALC_SRCS
     alc/effects/reverb.cpp
     alc/effects/vmorpher.cpp
     alc/events.cpp
-    alc/panning.cpp)
+    alc/panning.cpp
+    alc/version_strings.cpp)
 set(ALC_HDRS
     alc/alu.hpp
     alc/alconfig.hpp
@@ -1077,15 +1083,19 @@ set(ALC_HDRS
     alc/device.h
     alc/effects/base.h
     alc/events.hpp
-    alc/export_list.h
-    alc/inprogext.h)
+    alc/export_list.hpp
+    alc/funcalias_macros.hpp
+    alc/inprogext.h
+    alc/version_strings.hpp)
 if(HAVE_CXXMODULES)
     list(APPEND CORE_MODS
         alc/alconfig.cppm
         alc/alu.cppm
         alc/context.cppm
         alc/device.cppm
-        alc/events.cppm)
+        alc/events.cppm
+        alc/export_list.cppm
+        alc/version_strings.cppm)
 endif()
 
 if(ALSOFT_EAX)
@@ -1757,6 +1767,8 @@ add_library(alsoft::common ALIAS alsoft.common)
 if(HAVE_CXXMODULES)
     add_library(alsoft.core-modules OBJECT EXCLUDE_FROM_ALL)
     target_sources(alsoft.core-modules PUBLIC FILE_SET CXX_MODULES FILES ${CORE_MODS})
+    target_compile_definitions(alsoft.core-modules PRIVATE AL_ALEXT_PROTOTYPES
+        "ALC_API=${EXPORT_DECL}" "AL_API=${EXPORT_DECL}" ${CPP_DEFS})
     target_include_directories(alsoft.core-modules PRIVATE
         ${INC_PATHS} ${OpenAL_BINARY_DIR} ${OpenAL_SOURCE_DIR} ${OpenAL_SOURCE_DIR}/include
         ${OpenAL_SOURCE_DIR}/common

@@ -8,12 +8,10 @@
 #include <xmmintrin.h>
 #endif
 
+#include "alc/effects/base.h"
 #include "alcomplex.h"
-#include "base.h"
 #include "core/bufferline.h"
-#include "core/filters/splitter.h"
 #include "polyphase_resampler.h"
-#include "vecmat.h"
 
 #if HAVE_CXXMODULES
 import common.std;
@@ -25,6 +23,7 @@ import core.devformat;
 import core.device;
 import core.effects.base;
 import core.effectslot;
+import core.filters.splitter;
 import core.fmt_traits;
 import core.mixer;
 import core.storage_formats;
@@ -33,6 +32,7 @@ import gsl;
 import intrusive_ptr;
 import numeric;
 import pffft;
+import vecmat;
 import vector;
 import zudl;
 #include "gsl_macros.hpp"
@@ -61,6 +61,7 @@ import zudl;
 #include "core/device.h"
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
+#include "core/filters/splitter.hpp"
 #include "core/fmt_traits.hpp"
 #include "core/mixer.hpp"
 #include "core/storage_formats.hpp"
@@ -69,6 +70,7 @@ import zudl;
 #include "intrusive_ptr.hpp"
 #include "numeric.hpp"
 #include "pffft.hpp"
+#include "vecmat.hpp"
 #include "vector.hpp"
 #include "zudl.hpp"
 #endif
@@ -352,7 +354,7 @@ void ConvolutionState::deviceUpdate(const DeviceBase *device, const BufferStorag
     static constexpr auto MaxConvolveAmbiOrder = 1u;
 
     if(!mFft)
-        mFft = PFFFTSetup{ConvolveUpdateSize, PFFFT_REAL};
+        mFft = PFFFTSetup{ConvolveUpdateSize, pffft_mode::real};
 
     mFifoPos = 0;
     mInput.fill(0.0f);
@@ -376,7 +378,8 @@ void ConvolutionState::deviceUpdate(const DeviceBase *device, const BufferStorag
     mAmbiOrder = std::min(buffer->mAmbiOrder, MaxConvolveAmbiOrder);
 
     const auto realChannels = buffer->channelsFromFmt();
-    const auto numChannels = (mChannels == FmtUHJ2) ? 3u : ChannelsFromFmt(mChannels, mAmbiOrder);
+    const auto numChannels = (mChannels == FmtChannels::UHJ2) ? 3u
+        : ChannelsFromFmt(mChannels, mAmbiOrder);
 
     mChans.resize(numChannels);
 
@@ -493,7 +496,7 @@ void ConvolutionState::deviceUpdate(const DeviceBase *device, const BufferStorag
             /* Reorder backward to make it suitable for pffft_zconvolve and the
              * subsequent pffft_transform(..., PFFFT_BACKWARD).
              */
-            mFft.zreorder(ffttmp.begin(), filteriter, PFFFT_BACKWARD);
+            mFft.zreorder(ffttmp.begin(), filteriter, pffft_direction::backward);
             std::advance(filteriter, ConvolveUpdateSize);
         }
     }
@@ -513,8 +516,9 @@ void ConvolutionState::update(const ContextBase *context, const EffectSlotBase *
     const float gain{slot->Gain};
     if(IsAmbisonic(mChannels))
     {
-        auto const &device = context->mDevice;
-        if(mChannels == FmtUHJ2 && !std::holds_alternative<UhjPostProcess>(device.mPostProcess))
+        auto const& device = context->mDevice;
+        if(mChannels == FmtChannels::UHJ2
+            && !std::holds_alternative<UhjPostProcess>(device.mPostProcess))
         {
             mMix = &ConvolutionState::UpsampleMix;
             mChans[0].mHfScale = 1.0f;
@@ -547,7 +551,7 @@ void ConvolutionState::update(const ContextBase *context, const EffectSlotBase *
         al::Vector U{N.cross_product(V)};
         U.normalize();
 
-        const std::array mixmatrix{
+        auto const mixmatrix = std::array{
             std::array{1.0f,  0.0f,  0.0f,  0.0f},
             std::array{0.0f,  U[0], -U[1],  U[2]},
             std::array{0.0f, -V[0],  V[1], -V[2]},
@@ -577,19 +581,19 @@ void ConvolutionState::update(const ContextBase *context, const EffectSlotBase *
         auto chanmap = std::span<const ChanPosMap>{};
         switch(mChannels)
         {
-        case FmtMono: chanmap = MonoMap; break;
-        case FmtSuperStereo:
-        case FmtStereo: chanmap = StereoMap; break;
-        case FmtRear: chanmap = RearMap; break;
-        case FmtQuad: chanmap = QuadMap; break;
-        case FmtX51: chanmap = X51Map; break;
-        case FmtX61: chanmap = X61Map; break;
-        case FmtX71: chanmap = X71Map; break;
-        case FmtBFormat2D:
-        case FmtBFormat3D:
-        case FmtUHJ2:
-        case FmtUHJ3:
-        case FmtUHJ4:
+        case FmtChannels::Mono: chanmap = MonoMap; break;
+        case FmtChannels::SuperStereo:
+        case FmtChannels::Stereo: chanmap = StereoMap; break;
+        case FmtChannels::Rear: chanmap = RearMap; break;
+        case FmtChannels::Quad: chanmap = QuadMap; break;
+        case FmtChannels::X51: chanmap = X51Map; break;
+        case FmtChannels::X61: chanmap = X61Map; break;
+        case FmtChannels::X71: chanmap = X71Map; break;
+        case FmtChannels::BFormat2D:
+        case FmtChannels::BFormat3D:
+        case FmtChannels::UHJ2:
+        case FmtChannels::UHJ3:
+        case FmtChannels::UHJ4:
             break;
         }
 
@@ -693,7 +697,7 @@ void ConvolutionState::process(const std::size_t samplesToDo,
          * frequency bins to the FFT history.
          */
         mFft.transform(mInput.begin(), &mComplexData[curseg*ConvolveUpdateSize],
-            mFftWorkBuffer.begin(), PFFFT_FORWARD);
+            mFftWorkBuffer.begin(), pffft_direction::forward);
 
         auto filter = mComplexData.cbegin();
         std::advance(filter, mNumConvolveSegs*ConvolveUpdateSize);
@@ -725,7 +729,7 @@ void ConvolutionState::process(const std::size_t samplesToDo,
              * subsequently saved for next time).
              */
             mFft.transform(mFftBuffer.begin(), mFftBuffer.begin(), mFftWorkBuffer.begin(),
-                PFFFT_BACKWARD);
+                pffft_direction::backward);
 
             /* The filter was attenuated, so the response is already scaled. */
             std::ranges::transform(mFftBuffer | std::views::take(ConvolveUpdateSamples),

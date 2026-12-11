@@ -23,15 +23,10 @@
 
 #include "core/bsinc_defs.h"
 #include "core/bufferline.h"
-#include "core/cpu_caps.h"
-#include "core/filters/biquad.h"
 #include "core/filters/nfc.h"
-#include "core/fpu_ctrl.h"
 #include "core/mastering.h"
-#include "core/mixer/hrtfdefs.h"
 #include "core/resampler_limits.hpp"
 #include "core/voice_change.h"
-#include "vecmat.h"
 
 #if HAVE_CXXMODULES
 import common.std;
@@ -47,16 +42,20 @@ import core.bs2b;
 import core.bsinc_tables;
 import core.buffer_storage;
 import core.context;
+import core.cpu_caps;
 import core.cubic_tables;
 import core.devformat;
 import core.device;
 import core.effects.base;
 import core.effectslot;
+import core.filters.biquad;
+import core.fpu_ctrl;
 import core.front_stablizer;
 import core.hrtf;
 import core.hrtfstore;
 import core.mixer;
 import core.mixer.defs;
+import core.mixer.hrtfdefs;
 import core.mixparams;
 import core.storage_formats;
 import core.uhjfilter;
@@ -66,6 +65,7 @@ import format;
 import gsl;
 import numeric;
 import opthelpers;
+import vecmat;
 import zudl;
 #include "gsl_macros.hpp"
 
@@ -101,16 +101,20 @@ import zudl;
 #include "core/bs2b.hpp"
 #include "core/bsinc_tables.hpp"
 #include "core/context.h"
+#include "core/cpu_caps.hpp"
 #include "core/cubic_tables.hpp"
 #include "core/buffer_storage.h"
 #include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
+#include "core/filters/biquad.hpp"
+#include "core/fpu_ctrl.hpp"
 #include "core/front_stablizer.hpp"
 #include "core/hrtf.hpp"
 #include "core/hrtfstore.hpp"
 #include "core/mixer/defs.hpp"
+#include "core/mixer/hrtfdefs.hpp"
 #include "core/mixer.hpp"
 #include "core/mixparams.hpp"
 #include "core/storage_formats.hpp"
@@ -120,6 +124,7 @@ import zudl;
 #include "gsl/gsl"
 #include "numeric.hpp"
 #include "opthelpers.hpp"
+#include "vecmat.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -423,10 +428,10 @@ void DeviceBase::Process(StablizerPostProcess const &proc, std::size_t const Sam
      * is panned 1/3rd toward center and the high-frequency signal is panned
      * 1/4th toward center. These values can be tweaked.
      */
-    auto const mid_lf = std::cos(1.0f/3.0f * (std::numbers::pi_v<float>*0.5f));
-    auto const mid_hf = std::cos(1.0f/4.0f * (std::numbers::pi_v<float>*0.5f));
-    auto const center_lf = std::sin(1.0f/3.0f * (std::numbers::pi_v<float>*0.5f));
-    auto const center_hf = std::sin(1.0f/4.0f * (std::numbers::pi_v<float>*0.5f));
+    auto constexpr mid_lf = gsl::narrow_cast<float>(ce::cos(1.0/3.0 * (std::numbers::pi*0.5)));
+    auto constexpr mid_hf = gsl::narrow_cast<float>(ce::cos(1.0/4.0 * (std::numbers::pi*0.5)));
+    auto constexpr center_lf = gsl::narrow_cast<float>(ce::sin(1.0/3.0 * (std::numbers::pi*0.5)));
+    auto constexpr center_hf = gsl::narrow_cast<float>(ce::sin(1.0/4.0 * (std::numbers::pi*0.5)));
     auto const centerout = std::span{RealOut.Buffer[cidx]}.first(SamplesToDo);
     for(auto i = 0_uz;i < SamplesToDo;++i)
     {
@@ -966,8 +971,8 @@ void CalcAmbisonicPanning(Voice *const voice, float const xpos, float const ypos
 {
     auto const samplerate = gsl::narrow_cast<float>(device.mSampleRate);
 
-    if(device.AvgSpeakerDist > 0.0f && voice->mFmtChannels != FmtUHJ2
-        && voice->mFmtChannels != FmtSuperStereo)
+    if(device.AvgSpeakerDist > 0.0f && voice->mFmtChannels != FmtChannels::UHJ2
+        && voice->mFmtChannels != FmtChannels::SuperStereo)
     {
         if(!(distance > std::numeric_limits<float>::epsilon()))
         {
@@ -1159,7 +1164,7 @@ auto GetPanGainSelector(VoiceProps const &props) noexcept NONBLOCKING
         case Channel::Aux4: case Channel::Aux5: case Channel::Aux6: case Channel::Aux7:
         case Channel::Aux8: case Channel::Aux9: case Channel::Aux10: case Channel::Aux11:
         case Channel::Aux12: case Channel::Aux13: case Channel::Aux14: case Channel::Aux15:
-        case Channel::Count: break;
+            break;
         }
         return mingain;
     };
@@ -1242,7 +1247,7 @@ void CalcDirectPanning(Voice *const voice, DirectMode const directmode,
         }
     }
 
-    if(voice->mFmtChannels == FmtMono && props.mPanningEnabled)
+    if(voice->mFmtChannels == FmtChannels::Mono && props.mPanningEnabled)
         MergePannedMono(voice, sendslots, device);
 }
 
@@ -1258,7 +1263,7 @@ void CalcHrtfPanning(Voice *const voice, float const xpos, float const ypos, flo
 
     if(distance > std::numeric_limits<float>::epsilon())
     {
-        if(voice->mFmtChannels == FmtMono && !props.mPanningEnabled)
+        if(voice->mFmtChannels == FmtChannels::Mono && !props.mPanningEnabled)
         {
             auto const src_ev = std::asin(std::clamp(ypos, -1.0f, 1.0f));
             auto const src_az = std::atan2(xpos, -zpos);
@@ -1324,7 +1329,7 @@ void CalcHrtfPanning(Voice *const voice, float const xpos, float const ypos, flo
     /* With no distance, spread is only meaningful for 3D mono sources where it
      * can be 0 or 1 (non-mono sources are always treated as full spread here).
      */
-    auto const spreadmult = gsl::narrow_cast<float>(voice->mFmtChannels == FmtMono
+    auto const spreadmult = gsl::narrow_cast<float>(voice->mFmtChannels == FmtChannels::Mono
         && !props.mPanningEnabled) * spread;
 
     /* Local sources on HRTF play with each channel panned to its relative
@@ -1392,7 +1397,7 @@ void CalcNormalPanning(Voice *const voice, float const xpos, float const ypos, f
             voice->mFlags.set(VoiceFlag::HasNfc);
         }
 
-        if(voice->mFmtChannels == FmtMono && !props.mPanningEnabled)
+        if(voice->mFmtChannels == FmtChannels::Mono && !props.mPanningEnabled)
         {
             auto const coeffs = std::invoke([xpos,ypos,zpos,spread,&device]
             {
@@ -1483,7 +1488,7 @@ void CalcNormalPanning(Voice *const voice, float const xpos, float const ypos, f
          * where it can be 0 or full (non-mono sources are always full spread
          * here).
          */
-        auto const spreadmult = gsl::narrow_cast<float>(voice->mFmtChannels == FmtMono
+        auto const spreadmult = gsl::narrow_cast<float>(voice->mFmtChannels == FmtChannels::Mono
             && !props.mPanningEnabled) * spread;
 
         for(auto const c : std::views::iota(0_uz, chans.size()))
@@ -1516,7 +1521,7 @@ void CalcNormalPanning(Voice *const voice, float const xpos, float const ypos, f
         }
     }
 
-    if(voice->mFmtChannels == FmtMono && props.mPanningEnabled)
+    if(voice->mFmtChannels == FmtChannels::Mono && props.mPanningEnabled)
         MergePannedMono(voice, sendslots, device);
 }
 
@@ -1589,7 +1594,7 @@ void CalcPanningAndFilters(Voice *const voice, float const xpos, float const ypo
     {
         switch(voice->mFmtChannels)
         {
-        case FmtMono:
+        case FmtChannels::Mono:
             if(!props.mPanningEnabled)
             {
                 /* 3D mono buffers are never played direct. */
@@ -1601,7 +1606,7 @@ void CalcPanningAndFilters(Voice *const voice, float const xpos, float const ypo
              * affecting each channel appropriately.
              */
             [[fallthrough]];
-        case FmtStereo:
+        case FmtChannels::Stereo:
             if(props.DirectChannels == DirectMode::Off)
             {
                 auto chanpos = StereoMap | std::views::transform(&ChanPosMap::pos);
@@ -1614,18 +1619,18 @@ void CalcPanningAndFilters(Voice *const voice, float const xpos, float const ypo
             }
             return {props.DirectChannels, std::span{StereoMap}};
 
-        case FmtRear: return {props.DirectChannels, std::span{RearMap}};
-        case FmtQuad: return {props.DirectChannels, std::span{QuadMap}};
-        case FmtX51: return {props.DirectChannels, std::span{X51Map}};
-        case FmtX61: return {props.DirectChannels, std::span{X61Map}};
-        case FmtX71: return {props.DirectChannels, std::span{X71Map}};
+        case FmtChannels::Rear: return {props.DirectChannels, std::span{RearMap}};
+        case FmtChannels::Quad: return {props.DirectChannels, std::span{QuadMap}};
+        case FmtChannels::X51: return {props.DirectChannels, std::span{X51Map}};
+        case FmtChannels::X61: return {props.DirectChannels, std::span{X61Map}};
+        case FmtChannels::X71: return {props.DirectChannels, std::span{X71Map}};
 
-        case FmtBFormat2D:
-        case FmtBFormat3D:
-        case FmtUHJ2:
-        case FmtUHJ3:
-        case FmtUHJ4:
-        case FmtSuperStereo:
+        case FmtChannels::BFormat2D:
+        case FmtChannels::BFormat3D:
+        case FmtChannels::UHJ2:
+        case FmtChannels::UHJ3:
+        case FmtChannels::UHJ4:
+        case FmtChannels::SuperStereo:
             return {DirectMode::Off, {}};
         }
         return {props.DirectChannels, {}};
@@ -1658,7 +1663,7 @@ void CalcPanningAndFilters(Voice *const voice, float const xpos, float const ypo
         CalcHrtfPanning(voice, xpos, ypos, zpos, distance, spread, chans, drygain, wetgain,
             sendslots, device);
 
-        voice->mDuplicateMono = voice->mFmtChannels == FmtMono && props.mPanningEnabled;
+        voice->mDuplicateMono = voice->mFmtChannels == FmtChannels::Mono && props.mPanningEnabled;
         voice->mFlags.set(VoiceFlag::HasHrtf);
     }
     else
@@ -2073,7 +2078,8 @@ void CalcVoiceParams(Voice *const voice, ContextBase *const context, bool const 
         return;
 
     auto const &props = voice->mProps;
-    if(auto const ismono3d = voice->mFmtChannels == FmtMono && !voice->mProps.mPanningEnabled;
+    if(auto const ismono3d = voice->mFmtChannels == FmtChannels::Mono
+            && !voice->mProps.mPanningEnabled;
         (props.DirectChannels != DirectMode::Off && !ismono3d && !IsAmbisonic(voice->mFmtChannels))
         || props.mSpatializeMode == SpatializeMode::Off
         || (props.mSpatializeMode == SpatializeMode::Auto && !ismono3d))
@@ -2254,7 +2260,7 @@ void ProcessContexts(DeviceBase const *const device, unsigned const SamplesToDo)
         {
             if(auto const vstate = voice->mPlayState.load(std::memory_order_acquire);
                 vstate != Voice::Stopped && vstate != Voice::Pending)
-                voice->mix(vstate, ctx, curtime, SamplesToDo);
+                voice->mix(vstate, *ctx, curtime, SamplesToDo);
         });
 
         /* Process effects. */
@@ -2522,13 +2528,13 @@ void DeviceBase::renderSamples(std::span<void*const> const outBuffers, unsigned 
         {
 #define HANDLE_WRITE(T) case T:                                               \
     Write<DevFmtType_t<T>>(RealOut.Buffer, outBuffers, total, samplesToDo); break;
-        HANDLE_WRITE(DevFmtByte)
-        HANDLE_WRITE(DevFmtUByte)
-        HANDLE_WRITE(DevFmtShort)
-        HANDLE_WRITE(DevFmtUShort)
-        HANDLE_WRITE(DevFmtInt)
-        HANDLE_WRITE(DevFmtUInt)
-        HANDLE_WRITE(DevFmtFloat)
+        HANDLE_WRITE(DevFmtType::Byte)
+        HANDLE_WRITE(DevFmtType::UByte)
+        HANDLE_WRITE(DevFmtType::Short)
+        HANDLE_WRITE(DevFmtType::UShort)
+        HANDLE_WRITE(DevFmtType::Int)
+        HANDLE_WRITE(DevFmtType::UInt)
+        HANDLE_WRITE(DevFmtType::Float)
         }
 #undef HANDLE_WRITE
 
@@ -2554,13 +2560,13 @@ void DeviceBase::renderSamples(void *const outBuffer, unsigned const numSamples,
             {
 #define HANDLE_WRITE(T) case T:                                               \
     Write<DevFmtType_t<T>>(RealOut.Buffer, outBuffer, total, samplesToDo, frameStep); break;
-            HANDLE_WRITE(DevFmtByte)
-            HANDLE_WRITE(DevFmtUByte)
-            HANDLE_WRITE(DevFmtShort)
-            HANDLE_WRITE(DevFmtUShort)
-            HANDLE_WRITE(DevFmtInt)
-            HANDLE_WRITE(DevFmtUInt)
-            HANDLE_WRITE(DevFmtFloat)
+            HANDLE_WRITE(DevFmtType::Byte)
+            HANDLE_WRITE(DevFmtType::UByte)
+            HANDLE_WRITE(DevFmtType::Short)
+            HANDLE_WRITE(DevFmtType::UShort)
+            HANDLE_WRITE(DevFmtType::Int)
+            HANDLE_WRITE(DevFmtType::UInt)
+            HANDLE_WRITE(DevFmtType::Float)
 #undef HANDLE_WRITE
             }
         }

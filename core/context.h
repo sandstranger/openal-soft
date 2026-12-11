@@ -17,7 +17,7 @@
 #include "flexarray.hpp"
 #include "opthelper_macros.hpp"
 #include "ringbuffer.hpp"
-#include "vecmat.h"
+#include "vecmat.hpp"
 
 struct DeviceBase;
 struct EffectSlotBase;
@@ -129,6 +129,21 @@ struct ContextBase {
     {
         return {mVoices.load(std::memory_order_acquire)->data(),
             mActiveVoiceCount.load(std::memory_order_acquire)};
+    }
+
+    /**
+     * Waits for any current asynchronous updating of the voice and effect slot
+     * properties to finish.
+     */
+    auto waitForCurrentUpdate() const noexcept BLOCKING -> void
+    {
+        if(auto const refcount = mUpdateCount.load(std::memory_order_acquire);
+            (refcount&1) != 0)
+        {
+            while(refcount == mUpdateCount.load(std::memory_order_acquire)) {
+                /* busy-wait */
+            }
+        }
     }
 
 

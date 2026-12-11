@@ -16,11 +16,11 @@
 #include "core/buffer_storage.h"
 #include "core/decoderbase.hpp"
 #include "core/devformat.hpp"
-#include "core/filters/biquad.h"
+#include "core/filters/biquad.hpp"
 #include "core/filters/nfc.h"
-#include "core/filters/splitter.h"
+#include "core/filters/splitter.hpp"
 #include "core/mixer/defs.hpp"
-#include "core/mixer/hrtfdefs.h"
+#include "core/mixer/hrtfdefs.hpp"
 #include "core/resampler_limits.hpp"
 #include "vector.hpp"
 
@@ -262,7 +262,7 @@ struct Voice {
     Voice(const Voice&) = delete;
     Voice& operator=(Voice const&) = delete;
 
-    void mix(State vstate, ContextBase *context, std::chrono::nanoseconds deviceTime,
+    void mix(State vstate, ContextBase& context, std::chrono::nanoseconds deviceTime,
         unsigned samplesToDo) noexcept NONBLOCKING;
 
     void prepare(DeviceBase *device);

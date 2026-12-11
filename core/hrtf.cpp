@@ -3,8 +3,7 @@
 
 #include "core/hrtf_loader.hpp"
 #include "core/hrtf_resource.hpp"
-#include "filters/splitter.h"
-#include "mixer/hrtfdefs.h"
+#include "opthelper_macros.hpp"
 #include "polyphase_resampler.h"
 
 #if HAVE_CXXMODULES
@@ -12,10 +11,12 @@ import common.std;
 
 import alstring;
 import core.ambi_utils;
+import core.filters.splitter;
 import core.helpers;
 import core.hrtf;
 import core.hrtfstore;
 import core.logging;
+import core.mixer.hrtfdefs;
 import filesystem;
 import flexarray;
 import format;
@@ -51,10 +52,12 @@ import zudl;
 #include "alformatpath.hpp"
 #include "alstring.h"
 #include "core/ambi_utils.hpp"
+#include "core/filters/splitter.hpp"
 #include "core/helpers.hpp"
 #include "core/hrtf.hpp"
 #include "core/hrtfstore.hpp"
 #include "core/logging.h"
+#include "core/mixer/hrtfdefs.hpp"
 #include "filesystem.h"
 #include "flexarray.hpp"
 #include "gsl/gsl"

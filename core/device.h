@@ -20,7 +20,7 @@
 #include "core/devformat.hpp"
 #include "core/encoderbase.hpp"
 #include "core/filters/nfc.h"
-#include "core/mixer/hrtfdefs.h"
+#include "core/mixer/hrtfdefs.hpp"
 #include "core/mixparams.hpp"
 #include "core/resampler_limits.hpp"
 #include "flexarray.hpp"
@@ -177,7 +177,7 @@ struct DeviceBase {
     float mXOverFreq{400.0f};
     /* If the main device mix is horizontal/2D only. */
     bool m2DMixing{false};
-    /* For DevFmtAmbi* output only, specifies the channel order and
+    /* For DevFmtChannels::Ambi* output only, specifies the channel order and
      * normalization.
      */
     DevAmbiLayout mAmbiLayout{DevAmbiLayout::Default};

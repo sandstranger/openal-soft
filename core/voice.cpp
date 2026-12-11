@@ -3,11 +3,7 @@
 #include "config_simd.h"
 
 #include "core/bufferline.h"
-#include "core/cpu_caps.h"
-#include "core/filters/biquad.h"
 #include "core/filters/nfc.h"
-#include "core/filters/splitter.h"
-#include "core/mixer/hrtfdefs.h"
 #include "core/resampler_limits.hpp"
 #include "opthelper_macros.hpp"
 
@@ -19,12 +15,16 @@ import core.ambi_utils;
 import core.async_event;
 import core.buffer_storage;
 import core.context;
+import core.cpu_caps;
 import core.devformat;
 import core.device;
+import core.filters.biquad;
+import core.filters.splitter;
 import core.fmt_traits;
 import core.logging;
 import core.mixer;
 import core.mixer.defs;
+import core.mixer.hrtfdefs;
 import core.storage_formats;
 import core.uhjfilter;
 import core.voice;
@@ -56,11 +56,15 @@ import zudl;
 #include "core/async_event.hpp"
 #include "core/buffer_storage.h"
 #include "core/context.h"
+#include "core/cpu_caps.hpp"
 #include "core/devformat.hpp"
 #include "core/device.h"
+#include "core/filters/biquad.hpp"
+#include "core/filters/splitter.hpp"
 #include "core/fmt_traits.hpp"
 #include "core/logging.h"
 #include "core/mixer/defs.hpp"
+#include "core/mixer/hrtfdefs.hpp"
 #include "core/mixer.hpp"
 #include "core/storage_formats.hpp"
 #include "core/uhjfilter.hpp"
@@ -271,21 +275,21 @@ constexpr auto MSADPCMAdaptionCoeff = std::array{
 };
 
 
-void SendSourceStoppedEvent(ContextBase const *const context, unsigned const id)
+void SendSourceStoppedEvent(ContextBase const& context, unsigned const id)
 {
-    auto *const ring = context->mAsyncEvents.get();
-    auto const evt_vec = ring->getWriteVector();
+    auto& ring = *context.mAsyncEvents;
+    auto const evt_vec = ring.getWriteVector();
     if(evt_vec[0].empty()) return;
 
     auto &evt = InitAsyncEvent<AsyncSourceStateEvent>(evt_vec[0].front());
     evt.mId = id;
     evt.mState = AsyncSrcState::Stop;
 
-    ring->writeAdvance(1);
+    ring.writeAdvance(1);
 }
 
 
-auto DoFilters(BiquadInterpFilter &lpfilter, BiquadInterpFilter &hpfilter,
+auto DoFilters(BiquadInterpFilter& lpfilter, BiquadInterpFilter& hpfilter,
     std::span<float, BufferLineSize> const dst LIFETIMEBOUND,
     std::span<float const> const src LIFETIMEBOUND, bool const active) -> std::span<float const>
 {
@@ -681,8 +685,9 @@ auto LoadResampledSamples(Voice &voice, Voice::State const vstate,
     /* UHJ2 and SuperStereo only have 2 buffer channels, but 3 mixing channels
      * (3rd channel is generated from decoding).
      */
-    auto const realChannels = (voice.mFmtChannels == FmtMono) ? 1_uz
-        : (voice.mFmtChannels == FmtUHJ2 || voice.mFmtChannels == FmtSuperStereo) ? 2_uz
+    auto const realChannels = (voice.mFmtChannels == FmtChannels::Mono) ? 1_uz
+        : (voice.mFmtChannels == FmtChannels::UHJ2
+            || voice.mFmtChannels == FmtChannels::SuperStereo) ? 2_uz
         : mixingSamples.size();
 
     for(auto const chan : std::views::iota(0_uz, realChannels))
@@ -1017,12 +1022,12 @@ auto DoMix(Voice &voice, Voice::State const vstate, unsigned const numSends, uns
 
 } // namespace
 
-void Voice::mix(State const vstate, ContextBase *const context, nanoseconds const deviceTime,
+void Voice::mix(State const vstate, ContextBase& context, nanoseconds const deviceTime,
     unsigned const samplesToDo) noexcept NONBLOCKING
 {
     ASSUME(samplesToDo > 0);
 
-    auto &device = context->mDevice;
+    auto& device = context.mDevice;
     auto const numSends = device.NumAuxSends;
 
     /* Get voice info */
@@ -1088,7 +1093,7 @@ void Voice::mix(State const vstate, ContextBase *const context, nanoseconds cons
      */
     auto samplePointers = std::array<std::span<float>, DeviceBase::MixerChannelsMax>{};
     auto const mixingSamples = std::span{samplePointers}
-        .first((mFmtChannels == FmtMono && !mDuplicateMono) ? 1_uz : mChans.size());
+        .first((mFmtChannels == FmtChannels::Mono && !mDuplicateMono) ? 1_uz : mChans.size());
     {
         auto const channelStep = (samplesToLoad+3u)&~3u;
         auto base = device.mSampleData.end() - mixingSamples.size()*channelStep;
@@ -1240,16 +1245,16 @@ void Voice::mix(State const vstate, ContextBase *const context, nanoseconds cons
     }
 
     /* Send any events now, after the position/buffer info was updated. */
-    auto const enabledevt = context->mEnabledEvts.load(std::memory_order_acquire);
+    auto const enabledevt = context.mEnabledEvts.load(std::memory_order_acquire);
     if(buffers_done > 0 && enabledevt.test(AsyncEnableBits::BufferCompleted))
     {
-        auto *ring = context->mAsyncEvents.get();
-        if(auto const evt_vec = ring->getWriteVector(); !evt_vec[0].empty())
+        auto& ring = *context.mAsyncEvents;
+        if(auto const evt_vec = ring.getWriteVector(); !evt_vec[0].empty())
         {
-            auto &evt = InitAsyncEvent<AsyncBufferCompleteEvent>(evt_vec[0].front());
+            auto& evt = InitAsyncEvent<AsyncBufferCompleteEvent>(evt_vec[0].front());
             evt.mId = sourceID;
             evt.mCount = buffers_done;
-            ring->writeAdvance(1);
+            ring.writeAdvance(1);
         }
     }
 
@@ -1275,8 +1280,8 @@ void Voice::prepare(DeviceBase *device)
      * Even if storing really high order ambisonics, we only mix channels for
      * orders up to the device order. The rest are simply dropped.
      */
-    auto num_channels = (mFmtChannels == FmtMono) ? 2u
-        : (mFmtChannels == FmtUHJ2 || mFmtChannels == FmtSuperStereo) ? 3u
+    auto num_channels = (mFmtChannels == FmtChannels::Mono) ? 2u
+        : (mFmtChannels == FmtChannels::UHJ2 || mFmtChannels == FmtChannels::SuperStereo) ? 3u
         : ChannelsFromFmt(mFmtChannels, std::min(mAmbiOrder, device->mAmbiOrder));
     if(num_channels > device->MixerChannelsMax) [[unlikely]]
     {
@@ -1300,7 +1305,7 @@ void Voice::prepare(DeviceBase *device)
         using decoder_t = T::decoder_t;
         return {std::make_unique<decoder_t>(), unsigned{decoder_t::sInputPadding}};
     };
-    if(mFmtChannels == FmtSuperStereo)
+    if(mFmtChannels == FmtChannels::SuperStereo)
     {
         switch(UhjDecodeQuality)
         {
@@ -1339,7 +1344,8 @@ void Voice::prepare(DeviceBase *device)
     /* Make sure the sample history is cleared. */
     std::ranges::fill(mPrevSamples | std::views::join, 0.0f);
 
-    if(mFmtChannels == FmtUHJ2 && !std::holds_alternative<UhjPostProcess>(device->mPostProcess))
+    if(mFmtChannels == FmtChannels::UHJ2
+        && !std::holds_alternative<UhjPostProcess>(device->mPostProcess))
     {
         /* 2-channel UHJ needs different shelf filters. However, we can't just
          * use different shelf filters after mixing it, given any old speaker

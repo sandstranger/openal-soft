@@ -22,20 +22,15 @@
 #include "config_backends.h"
 #include "config_simd.h"
 
-#include "version.h"
-
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 #include "alc/effects/base.h"
-#include "core/cpu_caps.h"
 #include "core/filters/nfc.h"
-#include "core/fpu_ctrl.h"
 #include "core/mastering.h"
-#include "core/mixer/hrtfdefs.h"
 #include "core/voice_change.h"
-#include "export_list.h"
+#include "funcalias_macros.hpp"
 #include "inprogext.h"
 
 #if ALSOFT_EAX
@@ -58,6 +53,8 @@ import alc.alconfig;
 import alc.alu;
 import alc.context;
 import alc.device;
+import alc.export_list;
+import alc.version_strings;
 import alstring;
 import atomic;
 import backends.base;
@@ -65,13 +62,16 @@ import backends.exception;
 import core.ambi_utils;
 import core.bformatdec;
 import core.bs2b;
+import core.cpu_caps;
 import core.devformat;
 import core.effectslot;
 import core.except;
+import core.fpu_ctrl;
 import core.front_stablizer;
 import core.helpers;
 import core.hrtf;
 import core.logging;
+import core.mixer.hrtfdefs;
 import core.mixparams;
 import core.tsmefilter;
 import core.uhjfilter;
@@ -84,6 +84,7 @@ import gsl;
 import intrusive_ptr;
 import numeric;
 import opthelpers;
+import zstring_view;
 import zudl;
 #include "gsl_macros.hpp"
 
@@ -138,19 +139,25 @@ import eax.effect;
 #include "alc/backends/exception.hpp"
 #include "alc/context.hpp"
 #include "alc/device.h"
+#include "alc/export_list.hpp"
+#include "alc/version_strings.hpp"
 #include "alformat.hpp"
+#include "alformatzsv.hpp"
 #include "alstring.h"
 #include "atomic.hpp"
 #include "core/ambidefs.h"
 #include "core/bformatdec.hpp"
 #include "core/bs2b.hpp"
+#include "core/cpu_caps.hpp"
 #include "core/devformat.hpp"
 #include "core/effectslot.h"
 #include "core/except.hpp"
+#include "core/fpu_ctrl.hpp"
 #include "core/front_stablizer.hpp"
 #include "core/helpers.hpp"
 #include "core/hrtf.hpp"
 #include "core/logging.h"
+#include "core/mixer/hrtfdefs.hpp"
 #include "core/mixparams.hpp"
 #include "core/tsmefilter.hpp"
 #include "core/uhjfilter.hpp"
@@ -191,13 +198,8 @@ auto APIENTRY DllMain(HINSTANCE module, DWORD reason, LPVOID /*reserved*/) -> BO
 
 namespace {
 
-#if defined(__linux__) && !defined(AL_LIBTYPE_STATIC) && __has_cpp_attribute(gnu::alias)
-#define DefineAlcAlias(X) extern "C" DECL_HIDDEN [[gnu::alias(#X)]] decltype(X) X##_;
-#else
-#define DefineAlcAlias(X)
-#endif
-
 using namespace std::string_view_literals;
+using namespace al::zstring_view_literals;
 using std::chrono::seconds;
 using std::chrono::nanoseconds;
 
@@ -285,12 +287,12 @@ constinit auto BackendList = std::to_array<BackendInfo>({
 });
 
 
-[[nodiscard]] constexpr auto GetNoErrorString() noexcept { return "No Error"; }
-[[nodiscard]] constexpr auto GetInvalidDeviceString() noexcept { return "Invalid Device"; }
-[[nodiscard]] constexpr auto GetInvalidContextString() noexcept { return "Invalid Context"; }
-[[nodiscard]] constexpr auto GetInvalidEnumString() noexcept { return "Invalid Enum"; }
-[[nodiscard]] constexpr auto GetInvalidValueString() noexcept { return "Invalid Value"; }
-[[nodiscard]] constexpr auto GetOutOfMemoryString() noexcept { return "Out of Memory"; }
+[[nodiscard]] constexpr auto GetNoErrorString() noexcept { return "No Error"_zsv; }
+[[nodiscard]] constexpr auto GetInvalidDeviceString() noexcept { return "Invalid Device"_zsv; }
+[[nodiscard]] constexpr auto GetInvalidContextString() noexcept { return "Invalid Context"_zsv; }
+[[nodiscard]] constexpr auto GetInvalidEnumString() noexcept { return "Invalid Enum"_zsv; }
+[[nodiscard]] constexpr auto GetInvalidValueString() noexcept { return "Invalid Value"_zsv; }
+[[nodiscard]] constexpr auto GetOutOfMemoryString() noexcept { return "Out of Memory"_zsv; }
 
 [[nodiscard]] constexpr auto GetDefaultName() noexcept { return "OpenAL Soft\0"; }
 
@@ -326,7 +328,7 @@ constexpr auto DitherRNGSeed = 22222u;
 /************************************************
  * ALC information
  ************************************************/
-[[nodiscard]] constexpr auto GetNoDeviceExtString() noexcept -> gsl::czstring
+[[nodiscard]] constexpr auto GetNoDeviceExtString() noexcept -> al::zstring_view
 {
     return "ALC_ENUMERATE_ALL_EXT "
         "ALC_ENUMERATION_EXT "
@@ -337,9 +339,9 @@ constexpr auto DitherRNGSeed = 22222u;
         "ALC_SOFT_loopback "
         "ALC_SOFT_loopback_bformat "
         "ALC_SOFT_reopen_device "
-        "ALC_SOFT_system_events";
+        "ALC_SOFT_system_events"_zsv;
 }
-[[nodiscard]] constexpr auto GetExtensionString() noexcept -> gsl::czstring
+[[nodiscard]] constexpr auto GetExtensionString() noexcept -> al::zstring_view
 {
     return "ALC_ENUMERATE_ALL_EXT "
         "ALC_ENUMERATION_EXT "
@@ -359,13 +361,13 @@ constexpr auto DitherRNGSeed = 22222u;
         "ALC_SOFT_pause_device "
         "ALC_SOFT_reopen_device "
         "ALC_SOFT_system_events "
-        "ALC_SOFTX_auxiliary_slot_request";
+        "ALC_SOFTX_auxiliary_slot_request"_zsv;
 }
 
 /* Returns the above NoDeviceExt string as an array of string_views. */
 [[nodiscard]] consteval auto GetNoDeviceExtArray() noexcept
 {
-    constexpr auto extlist = std::string_view{GetNoDeviceExtString()};
+    constexpr auto extlist = GetNoDeviceExtString();
     auto ret = std::array<std::string_view, std::ranges::count(extlist, ' ')+1>{};
     std::ranges::transform(extlist | std::views::split(' '), ret.begin(),
         [](std::ranges::contiguous_range auto&& namerange) -> std::string_view
@@ -375,7 +377,7 @@ constexpr auto DitherRNGSeed = 22222u;
 /* Returns the above Extension string as an array of string_views. */
 [[nodiscard]] consteval auto GetExtensionArray() noexcept
 {
-    constexpr auto extlist = std::string_view{GetExtensionString()};
+    constexpr auto extlist = GetExtensionString();
     auto ret = std::array<std::string_view, std::ranges::count(extlist, ' ')+1>{};
     std::ranges::transform(extlist | std::views::split(' '), ret.begin(),
         [](std::ranges::contiguous_range auto&& namerange) -> std::string_view
@@ -413,13 +415,22 @@ void alc_initconfig()
 {
     if(const auto loglevel = al::getenv("ALSOFT_LOGLEVEL"))
     {
-        const auto lvl = strtol(loglevel->c_str(), nullptr, 0);
-        if(lvl >= al::to_underlying(LogLevel::Trace))
-            gLogLevel = LogLevel::Trace;
-        else if(lvl <= al::to_underlying(LogLevel::Disable))
-            gLogLevel = LogLevel::Disable;
-        else
-            gLogLevel = gsl::narrow_cast<LogLevel>(lvl);
+        try {
+            auto endpos = std::size_t{};
+            auto const lvl = std::stoi(*loglevel, &endpos);
+            if(endpos < loglevel->size())
+                ERR("Excess characters in ALSOFT_LOGLEVEL: \"{}\"",
+                    std::string_view{*loglevel}.substr(endpos));
+            else if(lvl >= al::to_underlying(LogLevel::Trace))
+                gLogLevel = LogLevel::Trace;
+            else if(lvl <= al::to_underlying(LogLevel::Disable))
+                gLogLevel = LogLevel::Disable;
+            else
+                gLogLevel = gsl::narrow_cast<LogLevel>(lvl);
+        }
+        catch(std::exception& e) {
+            ERR("Caught exception parsing ALSOFT_LOGLEVEL: {}", e.what());
+        }
     }
 
 #ifdef _WIN32
@@ -430,9 +441,8 @@ void alc_initconfig()
         al_open_logfile(al::char_as_u8(*logfile));
 #endif
 
-    TRACE("Initializing library v{}-{} {}", ALSOFT_VERSION,
-        std::string_view{ALSOFT_GIT_COMMIT_HASH}.empty() ? "unknown" : ALSOFT_GIT_COMMIT_HASH,
-        std::string_view{ALSOFT_GIT_BRANCH}.empty() ? "unknown" : ALSOFT_GIT_BRANCH);
+    TRACE("Initializing library v{}-{} {}", GetBuildVersionString(), GetBuildCommitHashString(),
+        GetBuildBranchString());
     TRACE("{}", fmt::format("Supported backends: {}",
         fmt::join(BackendList | std::views::transform(&BackendInfo::name), ", ")));
 
@@ -860,48 +870,48 @@ auto SpanFromAttributeList(ALCint const *const attribs LIFETIMEBOUND) noexcept
     return attrSpan;
 }
 
-struct DevFmtPair { DevFmtChannels chans; DevFmtType type; };
+struct DevFmtPair { DevFmtChannels channels; DevFmtType type; };
 auto DecomposeDevFormat(ALenum const format) -> std::optional<DevFmtPair>
 {
     struct FormatType {
         ALenum alformat;
         DevFmtPair formatpair;
     };
-    static constexpr auto list = std::array{
-        FormatType{AL_FORMAT_MONO8,    {DevFmtMono, DevFmtUByte}},
-        FormatType{AL_FORMAT_MONO16,   {DevFmtMono, DevFmtShort}},
-        FormatType{AL_FORMAT_MONO_I32, {DevFmtMono, DevFmtInt}},
-        FormatType{AL_FORMAT_MONO_FLOAT32, {DevFmtMono, DevFmtFloat}},
+    static constexpr auto list = std::to_array<FormatType>({
+        {AL_FORMAT_MONO8,    {DevFmtChannels::Mono, DevFmtType::UByte}},
+        {AL_FORMAT_MONO16,   {DevFmtChannels::Mono, DevFmtType::Short}},
+        {AL_FORMAT_MONO_I32, {DevFmtChannels::Mono, DevFmtType::Int}},
+        {AL_FORMAT_MONO_FLOAT32, {DevFmtChannels::Mono, DevFmtType::Float}},
 
-        FormatType{AL_FORMAT_STEREO8,    {DevFmtStereo, DevFmtUByte}},
-        FormatType{AL_FORMAT_STEREO16,   {DevFmtStereo, DevFmtShort}},
-        FormatType{AL_FORMAT_STEREO_I32, {DevFmtStereo, DevFmtInt}},
-        FormatType{AL_FORMAT_STEREO_FLOAT32, {DevFmtStereo, DevFmtFloat}},
+        {AL_FORMAT_STEREO8,    {DevFmtChannels::Stereo, DevFmtType::UByte}},
+        {AL_FORMAT_STEREO16,   {DevFmtChannels::Stereo, DevFmtType::Short}},
+        {AL_FORMAT_STEREO_I32, {DevFmtChannels::Stereo, DevFmtType::Int}},
+        {AL_FORMAT_STEREO_FLOAT32, {DevFmtChannels::Stereo, DevFmtType::Float}},
 
-        FormatType{AL_FORMAT_QUAD8,    {DevFmtQuad, DevFmtUByte}},
-        FormatType{AL_FORMAT_QUAD16,   {DevFmtQuad, DevFmtShort}},
-        FormatType{AL_FORMAT_QUAD32,   {DevFmtQuad, DevFmtFloat}},
-        FormatType{AL_FORMAT_QUAD_I32, {DevFmtQuad, DevFmtInt}},
-        FormatType{AL_FORMAT_QUAD_FLOAT32, {DevFmtQuad, DevFmtFloat}},
+        {AL_FORMAT_QUAD8,    {DevFmtChannels::Quad, DevFmtType::UByte}},
+        {AL_FORMAT_QUAD16,   {DevFmtChannels::Quad, DevFmtType::Short}},
+        {AL_FORMAT_QUAD32,   {DevFmtChannels::Quad, DevFmtType::Float}},
+        {AL_FORMAT_QUAD_I32, {DevFmtChannels::Quad, DevFmtType::Int}},
+        {AL_FORMAT_QUAD_FLOAT32, {DevFmtChannels::Quad, DevFmtType::Float}},
 
-        FormatType{AL_FORMAT_51CHN8,    {DevFmtX51, DevFmtUByte}},
-        FormatType{AL_FORMAT_51CHN16,   {DevFmtX51, DevFmtShort}},
-        FormatType{AL_FORMAT_51CHN32,   {DevFmtX51, DevFmtFloat}},
-        FormatType{AL_FORMAT_51CHN_I32, {DevFmtX51, DevFmtInt}},
-        FormatType{AL_FORMAT_51CHN_FLOAT32, {DevFmtX51, DevFmtFloat}},
+        {AL_FORMAT_51CHN8,    {DevFmtChannels::X51, DevFmtType::UByte}},
+        {AL_FORMAT_51CHN16,   {DevFmtChannels::X51, DevFmtType::Short}},
+        {AL_FORMAT_51CHN32,   {DevFmtChannels::X51, DevFmtType::Float}},
+        {AL_FORMAT_51CHN_I32, {DevFmtChannels::X51, DevFmtType::Int}},
+        {AL_FORMAT_51CHN_FLOAT32, {DevFmtChannels::X51, DevFmtType::Float}},
 
-        FormatType{AL_FORMAT_61CHN8,    {DevFmtX61, DevFmtUByte}},
-        FormatType{AL_FORMAT_61CHN16,   {DevFmtX61, DevFmtShort}},
-        FormatType{AL_FORMAT_61CHN32,   {DevFmtX61, DevFmtFloat}},
-        FormatType{AL_FORMAT_61CHN_I32, {DevFmtX61, DevFmtInt}},
-        FormatType{AL_FORMAT_61CHN_FLOAT32, {DevFmtX61, DevFmtFloat}},
+        {AL_FORMAT_61CHN8,    {DevFmtChannels::X61, DevFmtType::UByte}},
+        {AL_FORMAT_61CHN16,   {DevFmtChannels::X61, DevFmtType::Short}},
+        {AL_FORMAT_61CHN32,   {DevFmtChannels::X61, DevFmtType::Float}},
+        {AL_FORMAT_61CHN_I32, {DevFmtChannels::X61, DevFmtType::Int}},
+        {AL_FORMAT_61CHN_FLOAT32, {DevFmtChannels::X61, DevFmtType::Float}},
 
-        FormatType{AL_FORMAT_71CHN8,    {DevFmtX71, DevFmtUByte}},
-        FormatType{AL_FORMAT_71CHN16,   {DevFmtX71, DevFmtShort}},
-        FormatType{AL_FORMAT_71CHN32,   {DevFmtX71, DevFmtFloat}},
-        FormatType{AL_FORMAT_71CHN_I32, {DevFmtX71, DevFmtInt}},
-        FormatType{AL_FORMAT_71CHN_FLOAT32, {DevFmtX71, DevFmtFloat}},
-    };
+        {AL_FORMAT_71CHN8,    {DevFmtChannels::X71, DevFmtType::UByte}},
+        {AL_FORMAT_71CHN16,   {DevFmtChannels::X71, DevFmtType::Short}},
+        {AL_FORMAT_71CHN32,   {DevFmtChannels::X71, DevFmtType::Float}},
+        {AL_FORMAT_71CHN_I32, {DevFmtChannels::X71, DevFmtType::Int}},
+        {AL_FORMAT_71CHN_FLOAT32, {DevFmtChannels::X71, DevFmtType::Float}},
+    });
 
     if(const auto item = std::ranges::find(list, format, &FormatType::alformat);
         item != list.end())
@@ -913,13 +923,13 @@ auto DevFmtTypeFromEnum(ALCenum const type) -> std::optional<DevFmtType>
 {
     switch(type)
     {
-    case ALC_BYTE_SOFT: return DevFmtByte;
-    case ALC_UNSIGNED_BYTE_SOFT: return DevFmtUByte;
-    case ALC_SHORT_SOFT: return DevFmtShort;
-    case ALC_UNSIGNED_SHORT_SOFT: return DevFmtUShort;
-    case ALC_INT_SOFT: return DevFmtInt;
-    case ALC_UNSIGNED_INT_SOFT: return DevFmtUInt;
-    case ALC_FLOAT_SOFT: return DevFmtFloat;
+    case ALC_BYTE_SOFT: return DevFmtType::Byte;
+    case ALC_UNSIGNED_BYTE_SOFT: return DevFmtType::UByte;
+    case ALC_SHORT_SOFT: return DevFmtType::Short;
+    case ALC_UNSIGNED_SHORT_SOFT: return DevFmtType::UShort;
+    case ALC_INT_SOFT: return DevFmtType::Int;
+    case ALC_UNSIGNED_INT_SOFT: return DevFmtType::UInt;
+    case ALC_FLOAT_SOFT: return DevFmtType::Float;
     }
     WARN("Unsupported format type: {:#04x}", as_unsigned(type));
     return std::nullopt;
@@ -928,13 +938,13 @@ auto EnumFromDevFmt(DevFmtType const type) -> ALCenum
 {
     switch(type)
     {
-    case DevFmtByte: return ALC_BYTE_SOFT;
-    case DevFmtUByte: return ALC_UNSIGNED_BYTE_SOFT;
-    case DevFmtShort: return ALC_SHORT_SOFT;
-    case DevFmtUShort: return ALC_UNSIGNED_SHORT_SOFT;
-    case DevFmtInt: return ALC_INT_SOFT;
-    case DevFmtUInt: return ALC_UNSIGNED_INT_SOFT;
-    case DevFmtFloat: return ALC_FLOAT_SOFT;
+    case DevFmtType::Byte: return ALC_BYTE_SOFT;
+    case DevFmtType::UByte: return ALC_UNSIGNED_BYTE_SOFT;
+    case DevFmtType::Short: return ALC_SHORT_SOFT;
+    case DevFmtType::UShort: return ALC_UNSIGNED_SHORT_SOFT;
+    case DevFmtType::Int: return ALC_INT_SOFT;
+    case DevFmtType::UInt: return ALC_UNSIGNED_INT_SOFT;
+    case DevFmtType::Float: return ALC_FLOAT_SOFT;
     }
     throw std::runtime_error{al::format("Invalid DevFmtType: {:#x}", al::to_underlying(type))};
 }
@@ -943,13 +953,13 @@ auto DevFmtChannelsFromEnum(ALCenum const channels) -> std::optional<DevFmtChann
 {
     switch(channels)
     {
-    case ALC_MONO_SOFT: return DevFmtMono;
-    case ALC_STEREO_SOFT: return DevFmtStereo;
-    case ALC_QUAD_SOFT: return DevFmtQuad;
-    case ALC_5POINT1_SOFT: return DevFmtX51;
-    case ALC_6POINT1_SOFT: return DevFmtX61;
-    case ALC_7POINT1_SOFT: return DevFmtX71;
-    case ALC_BFORMAT3D_SOFT: return DevFmtAmbi3D;
+    case ALC_MONO_SOFT: return DevFmtChannels::Mono;
+    case ALC_STEREO_SOFT: return DevFmtChannels::Stereo;
+    case ALC_QUAD_SOFT: return DevFmtChannels::Quad;
+    case ALC_5POINT1_SOFT: return DevFmtChannels::X51;
+    case ALC_6POINT1_SOFT: return DevFmtChannels::X61;
+    case ALC_7POINT1_SOFT: return DevFmtChannels::X71;
+    case ALC_BFORMAT3D_SOFT: return DevFmtChannels::Ambi3D;
     }
     WARN("Unsupported format channels: {:#04x}", as_unsigned(channels));
     return std::nullopt;
@@ -958,17 +968,17 @@ auto EnumFromDevFmt(DevFmtChannels const channels) -> ALCenum
 {
     switch(channels)
     {
-    case DevFmtMono: return ALC_MONO_SOFT;
-    case DevFmtStereo: return ALC_STEREO_SOFT;
-    case DevFmtQuad: return ALC_QUAD_SOFT;
-    case DevFmtX51: return ALC_5POINT1_SOFT;
-    case DevFmtX61: return ALC_6POINT1_SOFT;
-    case DevFmtX71: return ALC_7POINT1_SOFT;
-    case DevFmtAmbi3D: return ALC_BFORMAT3D_SOFT;
+    case DevFmtChannels::Mono: return ALC_MONO_SOFT;
+    case DevFmtChannels::Stereo: return ALC_STEREO_SOFT;
+    case DevFmtChannels::Quad: return ALC_QUAD_SOFT;
+    case DevFmtChannels::X51: return ALC_5POINT1_SOFT;
+    case DevFmtChannels::X61: return ALC_6POINT1_SOFT;
+    case DevFmtChannels::X71: return ALC_7POINT1_SOFT;
+    case DevFmtChannels::Ambi3D: return ALC_BFORMAT3D_SOFT;
     /* FIXME: Shouldn't happen. */
-    case DevFmtX714:
-    case DevFmtX7144:
-    case DevFmtX3D71:
+    case DevFmtChannels::X714:
+    case DevFmtChannels::X7144:
+    case DevFmtChannels::X3D71:
         break;
     }
     throw std::runtime_error{al::format("Invalid DevFmtChannels: {:#x}",
@@ -1175,13 +1185,13 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
                 DevFmtType type;
             };
             auto constexpr typelist = std::to_array<TypeMap>({
-                {.name="int8"sv,    .type=DevFmtByte  },
-                {.name="uint8"sv,   .type=DevFmtUByte },
-                {.name="int16"sv,   .type=DevFmtShort },
-                {.name="uint16"sv,  .type=DevFmtUShort},
-                {.name="int32"sv,   .type=DevFmtInt   },
-                {.name="uint32"sv,  .type=DevFmtUInt  },
-                {.name="float32"sv, .type=DevFmtFloat },
+                {.name="int8"sv,    .type=DevFmtType::Byte  },
+                {.name="uint8"sv,   .type=DevFmtType::UByte },
+                {.name="int16"sv,   .type=DevFmtType::Short },
+                {.name="uint16"sv,  .type=DevFmtType::UShort},
+                {.name="int32"sv,   .type=DevFmtType::Int   },
+                {.name="uint32"sv,  .type=DevFmtType::UInt  },
+                {.name="float32"sv, .type=DevFmtType::Float },
             });
 
             const auto iter = std::ranges::find_if(typelist,
@@ -1201,20 +1211,20 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
                 std::uint8_t order;
             };
             auto constexpr chanlist = std::to_array<ChannelMap>({
-                {.name="mono"sv,       .chans=DevFmtMono,   .order=0},
-                {.name="stereo"sv,     .chans=DevFmtStereo, .order=0},
-                {.name="quad"sv,       .chans=DevFmtQuad,   .order=0},
-                {.name="surround51"sv, .chans=DevFmtX51,    .order=0},
-                {.name="surround61"sv, .chans=DevFmtX61,    .order=0},
-                {.name="surround71"sv, .chans=DevFmtX71,    .order=0},
-                {.name="3d71"sv,         .chans=DevFmtX3D71, .order=0},
-                {.name="surround714"sv,  .chans=DevFmtX714,  .order=0},
-                {.name="surround7144"sv, .chans=DevFmtX7144, .order=0},
-                {.name="ambi1"sv, .chans=DevFmtAmbi3D, .order=1},
-                {.name="ambi2"sv, .chans=DevFmtAmbi3D, .order=2},
-                {.name="ambi3"sv, .chans=DevFmtAmbi3D, .order=3},
-                {.name="ambi4"sv, .chans=DevFmtAmbi3D, .order=4},
-                {.name="surround51rear"sv, .chans=DevFmtX51, .order=0},
+                {.name="mono"sv,       .chans=DevFmtChannels::Mono,   .order=0},
+                {.name="stereo"sv,     .chans=DevFmtChannels::Stereo, .order=0},
+                {.name="quad"sv,       .chans=DevFmtChannels::Quad,   .order=0},
+                {.name="surround51"sv, .chans=DevFmtChannels::X51,    .order=0},
+                {.name="surround61"sv, .chans=DevFmtChannels::X61,    .order=0},
+                {.name="surround71"sv, .chans=DevFmtChannels::X71,    .order=0},
+                {.name="3d71"sv,         .chans=DevFmtChannels::X3D71, .order=0},
+                {.name="surround714"sv,  .chans=DevFmtChannels::X714,  .order=0},
+                {.name="surround7144"sv, .chans=DevFmtChannels::X7144, .order=0},
+                {.name="ambi1"sv, .chans=DevFmtChannels::Ambi3D, .order=1},
+                {.name="ambi2"sv, .chans=DevFmtChannels::Ambi3D, .order=2},
+                {.name="ambi3"sv, .chans=DevFmtChannels::Ambi3D, .order=3},
+                {.name="ambi4"sv, .chans=DevFmtChannels::Ambi3D, .order=4},
+                {.name="surround51rear"sv, .chans=DevFmtChannels::X51, .order=0},
             });
 
             const auto iter = std::ranges::find_if(chanlist,
@@ -1409,7 +1419,7 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
                 return ALC_INVALID_VALUE;
             if(freqAttr < int{MinOutputRate} || freqAttr > int{MaxOutputRate})
                 return ALC_INVALID_VALUE;
-            if(*optchans == DevFmtAmbi3D)
+            if(*optchans == DevFmtChannels::Ambi3D)
             {
                 if(!optlayout || !optscale)
                     return ALC_INVALID_VALUE;
@@ -1419,7 +1429,7 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
                     && aorder > 3)
                     return ALC_INVALID_VALUE;
             }
-            else if(*optchans == DevFmtStereo)
+            else if(*optchans == DevFmtChannels::Stereo)
             {
                 if(opthrtf)
                 {
@@ -1460,24 +1470,24 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
                 switch(OutputMode{outmode})
                 {
                 case OutputMode::Any: break;
-                case OutputMode::Mono: optchans = DevFmtMono; break;
-                case OutputMode::Stereo: optchans = DevFmtStereo; break;
+                case OutputMode::Mono: optchans = DevFmtChannels::Mono; break;
+                case OutputMode::Stereo: optchans = DevFmtChannels::Stereo; break;
                 case OutputMode::StereoBasic:
-                    optchans = DevFmtStereo;
+                    optchans = DevFmtChannels::Stereo;
                     stereomode = StereoEncoding::Basic;
                     break;
                 case OutputMode::Uhj2:
-                    optchans = DevFmtStereo;
+                    optchans = DevFmtChannels::Stereo;
                     stereomode = StereoEncoding::Uhj;
                     break;
                 case OutputMode::Hrtf:
-                    optchans = DevFmtStereo;
+                    optchans = DevFmtChannels::Stereo;
                     stereomode = StereoEncoding::Hrtf;
                     break;
-                case OutputMode::Quad: optchans = DevFmtQuad; break;
-                case OutputMode::X51: optchans = DevFmtX51; break;
-                case OutputMode::X61: optchans = DevFmtX61; break;
-                case OutputMode::X71: optchans = DevFmtX71; break;
+                case OutputMode::Quad: optchans = DevFmtChannels::Quad; break;
+                case OutputMode::X51: optchans = DevFmtChannels::X51; break;
+                case OutputMode::X61: optchans = DevFmtChannels::X61; break;
+                case OutputMode::X71: optchans = DevFmtChannels::X71; break;
                 }
             }
 
@@ -1544,7 +1554,7 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
         device.mSampleRate = *optsrate;
         device.FmtChans = *optchans;
         device.FmtType = *opttype;
-        if(device.FmtChans == DevFmtAmbi3D)
+        if(device.FmtChans == DevFmtChannels::Ambi3D)
         {
             device.mAmbiOrder = aorder;
             device.mAmbiLayout = *optlayout;
@@ -1555,8 +1565,8 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
     }
     else
     {
-        device.FmtType = opttype.value_or(DevFmtTypeDefault);
-        device.FmtChans = optchans.value_or(DevFmtChannelsDefault);
+        device.FmtType = opttype.value_or(DevFmtType::Default);
+        device.FmtChans = optchans.value_or(DevFmtChannels::Default);
         device.mAmbiOrder = 0;
         device.mBufferSize = buffer_size;
         device.mUpdateSize = period_size;
@@ -1565,7 +1575,7 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
             .set(DeviceFlag::ChannelsRequest, optchans.has_value())
             .set(DeviceFlag::SampleTypeRequest, opttype.has_value());
 
-        if(device.FmtChans == DevFmtAmbi3D)
+        if(device.FmtChans == DevFmtChannels::Ambi3D)
         {
             device.mAmbiOrder = std::clamp(aorder, 1u, ALCuint{MaxAmbiOrder});
             device.mAmbiLayout = optlayout.value_or(DevAmbiLayout::Default);
@@ -1672,19 +1682,19 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
 
     switch(device.FmtChans)
     {
-    case DevFmtMono: break;
-    case DevFmtStereo:
+    case DevFmtChannels::Mono: break;
+    case DevFmtChannels::Stereo:
         if(!std::holds_alternative<UhjPostProcess>(device.mPostProcess))
             device.RealOut.RemixMap = StereoDownmix;
         break;
-    case DevFmtQuad: device.RealOut.RemixMap = QuadDownmix; break;
-    case DevFmtX51: device.RealOut.RemixMap = X51Downmix; break;
-    case DevFmtX61: device.RealOut.RemixMap = X61Downmix; break;
-    case DevFmtX71: device.RealOut.RemixMap = X71Downmix; break;
-    case DevFmtX714: device.RealOut.RemixMap = X71Downmix; break;
-    case DevFmtX7144: device.RealOut.RemixMap = X71Downmix; break;
-    case DevFmtX3D71: device.RealOut.RemixMap = X51Downmix; break;
-    case DevFmtAmbi3D: break;
+    case DevFmtChannels::Quad: device.RealOut.RemixMap = QuadDownmix; break;
+    case DevFmtChannels::X51: device.RealOut.RemixMap = X51Downmix; break;
+    case DevFmtChannels::X61: device.RealOut.RemixMap = X61Downmix; break;
+    case DevFmtChannels::X71: device.RealOut.RemixMap = X71Downmix; break;
+    case DevFmtChannels::X714: device.RealOut.RemixMap = X71Downmix; break;
+    case DevFmtChannels::X7144: device.RealOut.RemixMap = X71Downmix; break;
+    case DevFmtChannels::X3D71: device.RealOut.RemixMap = X51Downmix; break;
+    case DevFmtChannels::Ambi3D: break;
     }
 
     auto sample_delay = std::visit(overloaded {
@@ -1704,17 +1714,17 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
         {
             switch(device.FmtType)
             {
-            case DevFmtByte:
-            case DevFmtUByte:
+            case DevFmtType::Byte:
+            case DevFmtType::UByte:
                 depth = 8;
                 break;
-            case DevFmtShort:
-            case DevFmtUShort:
+            case DevFmtType::Short:
+            case DevFmtType::UShort:
                 depth = 16;
                 break;
-            case DevFmtInt:
-            case DevFmtUInt:
-            case DevFmtFloat:
+            case DevFmtType::Int:
+            case DevFmtType::UInt:
+            case DevFmtType::Float:
                 break;
             }
         }
@@ -1742,15 +1752,15 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
     {
         switch(device.FmtType)
         {
-        case DevFmtByte:
-        case DevFmtUByte:
-        case DevFmtShort:
-        case DevFmtUShort:
-        case DevFmtInt:
-        case DevFmtUInt:
+        case DevFmtType::Byte:
+        case DevFmtType::UByte:
+        case DevFmtType::Short:
+        case DevFmtType::UShort:
+        case DevFmtType::Int:
+        case DevFmtType::UInt:
             optlimit = true;
             break;
-        case DevFmtFloat:
+        case DevFmtType::Float:
             break;
         }
     }
@@ -1761,17 +1771,17 @@ auto UpdateDeviceParams(al::Device& device, std::span<AttributePair const> const
         auto thrshld = 1.0f;
         switch(device.FmtType)
         {
-        case DevFmtByte:
-        case DevFmtUByte:
+        case DevFmtType::Byte:
+        case DevFmtType::UByte:
             thrshld = 127.0f / 128.0f;
             break;
-        case DevFmtShort:
-        case DevFmtUShort:
+        case DevFmtType::Short:
+        case DevFmtType::UShort:
             thrshld = 32767.0f / 32768.0f;
             break;
-        case DevFmtInt:
-        case DevFmtUInt:
-        case DevFmtFloat:
+        case DevFmtType::Int:
+        case DevFmtType::UInt:
+        case DevFmtType::Float:
             break;
         }
         if(device.DitherDepth > 0.0f)
@@ -2073,7 +2083,7 @@ ALC_API ALCenum ALC_APIENTRY alcGetError(ALCdevice *device) noexcept
         return al::Device::sLastGlobalError.exchange(ALC_NO_ERROR);
     }
 }
-DefineAlcAlias(alcGetError)
+DefineFuncAlias(alcGetError)
 
 
 ALC_API void ALC_APIENTRY alcSuspendContext(ALCcontext *context) noexcept
@@ -2094,7 +2104,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcSuspendContext)
+DefineFuncAlias(alcSuspendContext)
 
 ALC_API void ALC_APIENTRY alcProcessContext(ALCcontext *context) noexcept
 try {
@@ -2114,19 +2124,19 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcProcessContext)
+DefineFuncAlias(alcProcessContext)
 
 
 ALC_API auto ALC_APIENTRY alcGetString(ALCdevice *Device, ALCenum param) noexcept -> const ALCchar*
 try {
     switch(param)
     {
-    case ALC_NO_ERROR: return GetNoErrorString();
-    case ALC_INVALID_ENUM: return GetInvalidEnumString();
-    case ALC_INVALID_VALUE: return GetInvalidValueString();
-    case ALC_INVALID_DEVICE: return GetInvalidDeviceString();
-    case ALC_INVALID_CONTEXT: return GetInvalidContextString();
-    case ALC_OUT_OF_MEMORY: return GetOutOfMemoryString();
+    case ALC_NO_ERROR: return GetNoErrorString().c_str();
+    case ALC_INVALID_ENUM: return GetInvalidEnumString().c_str();
+    case ALC_INVALID_VALUE: return GetInvalidValueString().c_str();
+    case ALC_INVALID_DEVICE: return GetInvalidDeviceString().c_str();
+    case ALC_INVALID_CONTEXT: return GetInvalidContextString().c_str();
+    case ALC_OUT_OF_MEMORY: return GetOutOfMemoryString().c_str();
 
     case ALC_DEVICE_SPECIFIER:
         return GetDefaultName();
@@ -2197,8 +2207,8 @@ try {
 
     case ALC_EXTENSIONS:
         if(!Device)
-            return GetNoDeviceExtString();
-        return GetExtensionString();
+            return GetNoDeviceExtString().c_str();
+        return GetExtensionString().c_str();
 
     case ALC_HRTF_SPECIFIER_SOFT:
         {
@@ -2219,7 +2229,7 @@ try {
 catch(al::base_exception&) {
     return nullptr;
 }
-DefineAlcAlias(alcGetString)
+DefineFuncAlias(alcGetString)
 
 namespace {
 
@@ -2334,7 +2344,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
     /* render device */
     auto NumAttrsForDevice = [device]
     {
-        if(device->Type == DeviceType::Loopback && device->FmtChans == DevFmtAmbi3D)
+        if(device->Type == DeviceType::Loopback && device->FmtChans == DevFmtChannels::Ambi3D)
             return std::uint8_t{39};
         return std::uint8_t{33};
     };
@@ -2369,7 +2379,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
             }
             else
             {
-                if(device->FmtChans == DevFmtAmbi3D)
+                if(device->FmtChans == DevFmtChannels::Ambi3D)
                 {
                     values[i++] = ALC_AMBISONIC_LAYOUT_SOFT;
                     values[i++] = EnumFromDevAmbi(device->mAmbiLayout);
@@ -2479,7 +2489,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
         return 1;
 
     case ALC_AMBISONIC_LAYOUT_SOFT:
-        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtAmbi3D)
+        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtChannels::Ambi3D)
         {
             device->setError(ALC_INVALID_DEVICE);
             return 0;
@@ -2488,7 +2498,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
         return 1;
 
     case ALC_AMBISONIC_SCALING_SOFT:
-        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtAmbi3D)
+        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtChannels::Ambi3D)
         {
             device->setError(ALC_INVALID_DEVICE);
             return 0;
@@ -2497,7 +2507,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
         return 1;
 
     case ALC_AMBISONIC_ORDER_SOFT:
-        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtAmbi3D)
+        if(device->Type != DeviceType::Loopback || device->FmtChans != DevFmtChannels::Ambi3D)
         {
             device->setError(ALC_INVALID_DEVICE);
             return 0;
@@ -2578,7 +2588,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcGetIntegerv)
+DefineFuncAlias(alcGetIntegerv)
 
 ALC_API void ALC_APIENTRY alcGetInteger64vSOFT(ALCdevice *device, ALCenum pname, ALCsizei size,
     ALCint64SOFT *values) noexcept
@@ -2605,7 +2615,7 @@ try {
     /* render device */
     auto NumAttrsForDevice = [&dev]
     {
-        if(dev->Type == DeviceType::Loopback && dev->FmtChans == DevFmtAmbi3D)
+        if(dev->Type == DeviceType::Loopback && dev->FmtChans == DevFmtChannels::Ambi3D)
             return std::uint8_t{43};
         return std::uint8_t{37};
     };
@@ -2648,7 +2658,7 @@ try {
                 valuespan[i++] = ALC_FORMAT_TYPE_SOFT;
                 valuespan[i++] = EnumFromDevFmt(dev->FmtType);
 
-                if(dev->FmtChans == DevFmtAmbi3D)
+                if(dev->FmtChans == DevFmtChannels::Ambi3D)
                 {
                     valuespan[i++] = ALC_AMBISONIC_LAYOUT_SOFT;
                     valuespan[i++] = EnumFromDevAmbi(dev->mAmbiLayout);
@@ -2743,7 +2753,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcGetInteger64vSOFT)
+DefineFuncAlias(alcGetInteger64vSOFT)
 
 
 ALC_API auto ALC_APIENTRY alcIsExtensionPresent(ALCdevice *device, const ALCchar *extName) noexcept
@@ -2770,13 +2780,13 @@ try {
 catch(al::base_exception&) {
     return ALC_FALSE;
 }
-DefineAlcAlias(alcIsExtensionPresent)
+DefineFuncAlias(alcIsExtensionPresent)
 
 
 auto ALC_APIENTRY alcGetProcAddress2(ALCdevice *device, const ALCchar *funcName) noexcept
     -> ALCvoid*
 { return alcGetProcAddress(device, funcName); }
-DefineAlcAlias(alcGetProcAddress2)
+DefineFuncAlias(alcGetProcAddress2)
 
 ALC_API auto ALC_APIENTRY alcGetProcAddress(ALCdevice *device, const ALCchar *funcName) noexcept
     -> ALCvoid*
@@ -2806,7 +2816,7 @@ try {
 catch(al::base_exception&) {
     return nullptr;
 }
-DefineAlcAlias(alcGetProcAddress)
+DefineFuncAlias(alcGetProcAddress)
 
 
 ALC_API auto ALC_APIENTRY alcGetEnumValue(ALCdevice *device, const ALCchar *enumName) noexcept
@@ -2836,7 +2846,7 @@ try {
 catch(al::base_exception&) {
     return 0;
 }
-DefineAlcAlias(alcGetEnumValue)
+DefineFuncAlias(alcGetEnumValue)
 
 
 ALC_API auto ALC_APIENTRY alcCreateContext(ALCdevice *device, const ALCint *attrList) noexcept
@@ -2949,7 +2959,7 @@ catch(std::exception &e) {
     ERR("Caught exception in {}: {}", std::source_location::current().function_name(), e.what());
     return nullptr;
 }
-DefineAlcAlias(alcCreateContext)
+DefineFuncAlias(alcCreateContext)
 
 ALC_API void ALC_APIENTRY alcDestroyContext(ALCcontext *context) noexcept
 {
@@ -2983,7 +2993,7 @@ ALC_API void ALC_APIENTRY alcDestroyContext(ALCcontext *context) noexcept
         device.mDeviceState = DeviceState::Configured;
     }
 }
-DefineAlcAlias(alcDestroyContext)
+DefineFuncAlias(alcDestroyContext)
 
 
 ALC_API auto ALC_APIENTRY alcGetCurrentContext() noexcept -> ALCcontext*
@@ -2992,12 +3002,12 @@ ALC_API auto ALC_APIENTRY alcGetCurrentContext() noexcept -> ALCcontext*
     if(!Context) Context = al::Context::sGlobalContext.load();
     return Context;
 }
-DefineAlcAlias(alcGetCurrentContext)
+DefineFuncAlias(alcGetCurrentContext)
 
 /** Returns the currently active thread-local context. */
 ALC_API auto ALC_APIENTRY alcGetThreadContext() noexcept -> ALCcontext*
 { return al::Context::getThreadContext(); }
-DefineAlcAlias(alcGetThreadContext)
+DefineFuncAlias(alcGetThreadContext)
 
 ALC_API auto ALC_APIENTRY alcMakeContextCurrent(ALCcontext *context) noexcept -> ALCboolean
 try {
@@ -3028,7 +3038,7 @@ try {
 catch(al::base_exception&) {
     return ALC_FALSE;
 }
-DefineAlcAlias(alcMakeContextCurrent)
+DefineFuncAlias(alcMakeContextCurrent)
 
 /** Makes the given context the active context for the current thread. */
 ALC_API auto ALC_APIENTRY alcSetThreadContext(ALCcontext *context) noexcept -> ALCboolean
@@ -3045,7 +3055,7 @@ try {
 catch(al::base_exception&) {
     return ALC_FALSE;
 }
-DefineAlcAlias(alcSetThreadContext)
+DefineFuncAlias(alcSetThreadContext)
 
 
 ALC_API auto ALC_APIENTRY alcGetContextsDevice(ALCcontext *Context) noexcept -> ALCdevice*
@@ -3055,7 +3065,7 @@ try {
 catch(al::base_exception&) {
     return nullptr;
 }
-DefineAlcAlias(alcGetContextsDevice)
+DefineFuncAlias(alcGetContextsDevice)
 
 
 ALC_API auto ALC_APIENTRY alcOpenDevice(const ALCchar *deviceName) noexcept -> ALCdevice*
@@ -3068,7 +3078,7 @@ try {
         return nullptr;
     }
 
-    auto devname = std::string_view{deviceName ? deviceName : ""};
+    auto devname = deviceName ? std::string_view{deviceName} : std::string_view{};
     if(!devname.empty())
     {
         TRACE("Opening playback device \"{}\"", devname);
@@ -3091,9 +3101,11 @@ try {
             devname = {};
         else
         {
-            constexpr auto prefix = GetDevicePrefix();
-            if(!prefix.empty() && devname.size() > prefix.size() && devname.starts_with(prefix))
-                devname = devname.substr(prefix.size());
+            if constexpr(constexpr auto prefix = GetDevicePrefix(); not prefix.empty())
+            {
+                if(devname.size() > prefix.size() && devname.starts_with(prefix))
+                    devname = devname.substr(prefix.size());
+            }
         }
     }
     else
@@ -3108,8 +3120,8 @@ try {
     auto device = al::Device::Create(DeviceType::Playback);
 
     /* Set output format */
-    device->FmtChans = DevFmtChannelsDefault;
-    device->FmtType = DevFmtTypeDefault;
+    device->FmtChans = DevFmtChannels::Default;
+    device->FmtType = DevFmtType::Default;
     device->mSampleRate = DefaultOutputRate;
     device->mUpdateSize = DefaultUpdateSize;
     device->mBufferSize = DefaultUpdateSize * DefaultNumUpdates;
@@ -3174,7 +3186,7 @@ catch(std::exception &e) {
     ERR("Caught exception in {}: {}", std::source_location::current().function_name(), e.what());
     return nullptr;
 }
-DefineAlcAlias(alcOpenDevice)
+DefineFuncAlias(alcOpenDevice)
 
 ALC_API auto ALC_APIENTRY alcCloseDevice(ALCdevice *device) noexcept -> ALCboolean
 {
@@ -3231,7 +3243,7 @@ ALC_API auto ALC_APIENTRY alcCloseDevice(ALCdevice *device) noexcept -> ALCboole
 
     return ALC_TRUE;
 }
-DefineAlcAlias(alcCloseDevice)
+DefineFuncAlias(alcCloseDevice)
 
 
 /************************************************
@@ -3262,9 +3274,11 @@ try {
             devname = {};
         else
         {
-            constexpr auto prefix = GetDevicePrefix();
-            if(!prefix.empty() && devname.size() > prefix.size() && devname.starts_with(prefix))
-                devname = devname.substr(prefix.size());
+            if constexpr(constexpr auto prefix = GetDevicePrefix(); not prefix.empty())
+            {
+                if(devname.size() > prefix.size() && devname.starts_with(prefix))
+                    devname = devname.substr(prefix.size());
+            }
         }
     }
     else
@@ -3280,7 +3294,7 @@ try {
     }
 
     device->mSampleRate = frequency;
-    device->FmtChans = decompfmt->chans;
+    device->FmtChans = decompfmt->channels;
     device->FmtType = decompfmt->type;
     device->mFlags.set(DeviceFlag::FrequencyRequest);
     device->mFlags.set(DeviceFlag::ChannelsRequest);
@@ -3327,7 +3341,7 @@ catch(std::exception &e) {
     ERR("Caught exception in {}: {}", std::source_location::current().function_name(), e.what());
     return nullptr;
 }
-DefineAlcAlias(alcCaptureOpenDevice)
+DefineFuncAlias(alcCaptureOpenDevice)
 
 ALC_API auto ALC_APIENTRY alcCaptureCloseDevice(ALCdevice *device) noexcept -> ALCboolean
 {
@@ -3360,7 +3374,7 @@ ALC_API auto ALC_APIENTRY alcCaptureCloseDevice(ALCdevice *device) noexcept -> A
 
     return ALC_TRUE;
 }
-DefineAlcAlias(alcCaptureCloseDevice)
+DefineFuncAlias(alcCaptureCloseDevice)
 
 ALC_API void ALC_APIENTRY alcCaptureStart(ALCdevice *device) noexcept
 try {
@@ -3391,7 +3405,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcCaptureStart)
+DefineFuncAlias(alcCaptureStart)
 
 ALC_API void ALC_APIENTRY alcCaptureStop(ALCdevice *device) noexcept
 try {
@@ -3410,7 +3424,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcCaptureStop)
+DefineFuncAlias(alcCaptureStop)
 
 ALC_API void ALC_APIENTRY alcCaptureSamples(ALCdevice *device, ALCvoid *buffer, ALCsizei samples)
     noexcept
@@ -3445,7 +3459,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcCaptureSamples)
+DefineFuncAlias(alcCaptureSamples)
 
 
 /************************************************
@@ -3482,8 +3496,8 @@ try {
     device->mUpdateSize = 0;
 
     device->mSampleRate = DefaultOutputRate;
-    device->FmtChans = DevFmtChannelsDefault;
-    device->FmtType = DevFmtTypeDefault;
+    device->FmtChans = DevFmtChannels::Default;
+    device->FmtType = DevFmtType::Default;
 
     device->NumStereoSources = 1;
     device->NumMonoSources = device->SourcesMax - device->NumStereoSources;
@@ -3521,7 +3535,7 @@ catch(std::exception &e) {
     ERR("Caught exception in {}: {}", std::source_location::current().function_name(), e.what());
     return nullptr;
 }
-DefineAlcAlias(alcLoopbackOpenDeviceSOFT)
+DefineFuncAlias(alcLoopbackOpenDeviceSOFT)
 
 /**
  * Determines if the loopback device supports the given format for rendering.
@@ -3546,7 +3560,7 @@ try {
 catch(al::base_exception&) {
     return ALC_FALSE;
 }
-DefineAlcAlias(alcIsRenderFormatSupportedSOFT)
+DefineFuncAlias(alcIsRenderFormatSupportedSOFT)
 
 /**
  * Renders some samples into a buffer, using the format last set by the
@@ -3574,7 +3588,7 @@ ALC_API void ALC_APIENTRY alcRenderSamplesSOFT(ALCdevice *device, ALCvoid *buffe
         return dev->setError(ALC_INVALID_VALUE);
     dev->renderSamples(buffer, gsl::narrow_cast<ALCuint>(samples), dev->channelsFromFmt());
 }
-DefineAlcAlias(alcRenderSamplesSOFT)
+DefineFuncAlias(alcRenderSamplesSOFT)
 
 
 /************************************************
@@ -3600,7 +3614,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcDevicePauseSOFT)
+DefineFuncAlias(alcDevicePauseSOFT)
 
 /** Resume the DSP to restart audio processing. */
 ALC_API void ALC_APIENTRY alcDeviceResumeSOFT(ALCdevice *device) noexcept
@@ -3648,7 +3662,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-DefineAlcAlias(alcDeviceResumeSOFT)
+DefineFuncAlias(alcDeviceResumeSOFT)
 
 
 /************************************************
@@ -3679,7 +3693,7 @@ try {
 catch(al::base_exception&) {
     return nullptr;
 }
-DefineAlcAlias(alcGetStringiSOFT)
+DefineFuncAlias(alcGetStringiSOFT)
 
 /** Resets the given device output, using the specified attribute list. */
 ALC_API auto ALC_APIENTRY alcResetDeviceSOFT(ALCdevice *device, const ALCint *attribs) noexcept
@@ -3709,7 +3723,7 @@ try {
 catch(al::base_exception&) {
     return ALC_FALSE;
 }
-DefineAlcAlias(alcResetDeviceSOFT)
+DefineFuncAlias(alcResetDeviceSOFT)
 
 
 /************************************************
@@ -3736,9 +3750,11 @@ try {
             devname = {};
         else
         {
-            constexpr auto prefix = GetDevicePrefix();
-            if(!prefix.empty() && devname.size() > prefix.size() && devname.starts_with(prefix))
-                devname = devname.substr(prefix.size());
+            if constexpr(constexpr auto prefix = GetDevicePrefix(); not prefix.empty())
+            {
+                if(devname.size() > prefix.size() && devname.starts_with(prefix))
+                    devname = devname.substr(prefix.size());
+            }
         }
     }
 
@@ -3833,4 +3849,4 @@ catch(std::exception &e) {
     ERR("Caught exception in {}: {}", std::source_location::current().function_name(), e.what());
     return ALC_FALSE;
 }
-DefineAlcAlias(alcReopenDeviceSOFT)
+DefineFuncAlias(alcReopenDeviceSOFT)

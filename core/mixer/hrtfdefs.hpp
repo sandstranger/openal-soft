@@ -1,11 +1,11 @@
-#ifndef CORE_MIXER_HRTFDEFS_H
-#define CORE_MIXER_HRTFDEFS_H
+#ifndef CORE_MIXER_HRTFDEFS_HPP
+#define CORE_MIXER_HRTFDEFS_HPP
 
 #include <array>
 #include <cstdint>
 #include <span>
 
-#include "core/filters/splitter.h"
+#include "core/filters/splitter.hpp"
 
 
 using u8x2 = std::array<std::uint8_t, 2>;
@@ -46,4 +46,4 @@ struct HrtfChannelState {
     alignas(16) HrirArray mCoeffs{};
 };
 
-#endif /* CORE_MIXER_HRTFDEFS_H */
+#endif /* CORE_MIXER_HRTFDEFS_HPP */

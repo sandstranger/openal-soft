@@ -2250,10 +2250,18 @@ void ProcessContexts(DeviceBase const *const device, unsigned const SamplesToDo)
         /* Process pending property updates for objects on the context. */
         ProcessParamUpdates(ctx, auxslots, sorted_slots, voices);
 
-        /* Clear auxiliary effect slot mixing buffers. */
-        std::ranges::fill(auxslots | std::views::transform(&EffectSlotBase::Wet)
-            | std::views::transform(&MixParams::Buffer) | std::views::join | std::views::join,
-            0.0f);
+        /* Clear auxiliary effect slot mixing buffers: the samples this update
+         * mixes, which is all anything reads of them before the next one. Line
+         * by line rather than one joined range: a joined fill of every whole
+         * line was the mixer's largest cost on Android (each float through the
+         * views' iterators, for 1024 samples when an update mixes a few
+         * hundred).
+         */
+        std::ranges::for_each(auxslots, [SamplesToDo](EffectSlotBase const *slot) noexcept
+        {
+            std::ranges::for_each(slot->Wet.Buffer, [SamplesToDo](FloatBufferLine &line) noexcept
+            { std::fill_n(line.begin(), SamplesToDo, 0.0f); });
+        });
 
         /* Process voices that have a playing source. */
         std::ranges::for_each(voices, [ctx,curtime,SamplesToDo](Voice *voice)
@@ -2470,8 +2478,11 @@ auto DeviceBase::renderSamples(unsigned const numSamples) noexcept NONBLOCKING -
 {
     auto const samplesToDo = std::min(numSamples, unsigned{BufferLineSize});
 
-    /* Clear main mixing buffers. */
-    std::ranges::fill(MixBuffer | std::views::join, 0.0f);
+    /* Clear main mixing buffers: the samples this update mixes (see the
+     * effect slots' in ProcessContexts).
+     */
+    std::ranges::for_each(MixBuffer, [samplesToDo](FloatBufferLine &line) noexcept
+    { std::fill_n(line.begin(), samplesToDo, 0.0f); });
 
     {
         auto const mixLock = getWriteMixLock();

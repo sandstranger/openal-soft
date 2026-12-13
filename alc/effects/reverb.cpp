@@ -52,6 +52,7 @@ import zudl;
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <numbers>
 #include <ranges>
@@ -285,6 +286,106 @@ constexpr auto LateDelayAverage = std::reduce(LATE_LINE_LENGTHS.begin(),
 using ReverbUpdateLine = std::array<float, MAX_UPDATE_SAMPLES>;
 using ReverbUpdateSpan = std::span<float, MAX_UPDATE_SAMPLES>;
 
+/* The four lines' recursive filters (the master band filter of the early input, the late lines' T60 decay filters)
+ * run one line per vector lane. Each filter's next sample waits on its previous one, so run line by line they cost
+ * four latency chains per sample; side by side they cost one. This is most of the reverb's time otherwise. With
+ * GCC/Clang the lanes are a native vector: NEON on ARM (ARMv7 included, where the compiler never vectorizes float
+ * code by itself, NEON not being IEEE), SSE on x86.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define REVERB_LINE_VECTOR 1
+using LineVector = float __attribute__((vector_size(16)));
+static_assert(NUM_LINES == 4, "one line per lane of a 4-float vector");
+#else
+#define REVERB_LINE_VECTOR 0
+#endif
+
+/* The loops over independent samples are plain loops the vectorizer is told to take: clang never vectorizes float
+ * code for ARMv7 by itself (NEON flushes denormals, which the mixer does anyway: FPUCtl), so there they would stay
+ * scalar; elsewhere it vectorizes them anyway. The arithmetic is the same as written, sample by sample.
+ */
+#if defined(__clang__)
+#define REVERB_VECTORIZE_LOOP _Pragma("clang loop vectorize(enable) interleave(enable)")
+/* For a loop whose reads and writes are known (by how it is cut into runs) never to meet. */
+#define REVERB_VECTORIZE_INDEPENDENT_LOOP _Pragma("clang loop vectorize(assume_safety) interleave(enable)")
+#else
+#define REVERB_VECTORIZE_LOOP
+#define REVERB_VECTORIZE_INDEPENDENT_LOOP
+#endif
+
+#if REVERB_LINE_VECTOR
+/* The sums of VectorPartialScatter, lane by lane in its order:
+ *   (w1 + -w2) + w3, (-w0 + w2) + w3, (w0 + -w1) + w3, (-w0 + -w1) + -w2
+ */
+inline auto ScatterSums(LineVector const w) noexcept -> LineVector
+{
+    const auto n = -w;
+#if defined(__clang__)
+    return (__builtin_shufflevector(w, n, 1, 4, 0, 4) + __builtin_shufflevector(w, n, 6, 2, 5, 5))
+        + __builtin_shufflevector(w, n, 3, 3, 3, 6);
+#else
+    return (LineVector{w[1], n[0], w[0], n[0]} + LineVector{n[2], w[2], n[1], n[1]})
+        + LineVector{w[3], w[3], w[3], n[2]};
+#endif
+}
+#endif
+
+/* Runs first[j] then second[j] (TDF-II biquads) over line j for the first todo samples, in place: the arithmetic of
+ * BiquadFilter::dualProcess, lane by lane, in its order.
+ */
+void DualBiquadLines(std::span<ReverbUpdateLine, NUM_LINES> const lines, std::size_t const todo,
+    std::array<BiquadFilter*, NUM_LINES> const first, std::array<BiquadFilter*, NUM_LINES> const second)
+    noexcept NONBLOCKING
+{
+#if REVERB_LINE_VECTOR
+    const auto coeffs0 = std::array{first[0]->getCoefficients(), first[1]->getCoefficients(),
+        first[2]->getCoefficients(), first[3]->getCoefficients()};
+    const auto coeffs1 = std::array{second[0]->getCoefficients(), second[1]->getCoefficients(),
+        second[2]->getCoefficients(), second[3]->getCoefficients()};
+    const auto lanes = [](std::array<std::array<float, 5>, NUM_LINES> const &c, std::size_t const k) noexcept
+    { return LineVector{c[0][k], c[1][k], c[2][k], c[3][k]}; };
+    const auto b00 = lanes(coeffs0, 0), b01 = lanes(coeffs0, 1), b02 = lanes(coeffs0, 2);
+    const auto a01 = lanes(coeffs0, 3), a02 = lanes(coeffs0, 4);
+    const auto b10 = lanes(coeffs1, 0), b11 = lanes(coeffs1, 1), b12 = lanes(coeffs1, 2);
+    const auto a11 = lanes(coeffs1, 3), a12 = lanes(coeffs1, 4);
+
+    const auto state = [](std::array<BiquadFilter*, NUM_LINES> const &f, std::size_t const k) noexcept
+    {
+        return LineVector{f[0]->getComponents()[k], f[1]->getComponents()[k],
+            f[2]->getComponents()[k], f[3]->getComponents()[k]};
+    };
+    auto z01 = state(first, 0), z02 = state(first, 1);
+    auto z11 = state(second, 0), z12 = state(second, 1);
+
+    auto &l0 = lines[0], &l1 = lines[1], &l2 = lines[2], &l3 = lines[3];
+    for(auto i = 0_uz;i < todo;++i)
+    {
+        const auto x0 = LineVector{l0[i], l1[i], l2[i], l3[i]};
+        const auto y0 = x0*b00 + z01;
+        z01 = x0*b01 - y0*a01 + z02;
+        z02 = x0*b02 - y0*a02;
+        const auto x1 = y0;
+
+        const auto y1 = x1*b10 + z11;
+        z11 = x1*b11 - y1*a11 + z12;
+        z12 = x1*b12 - y1*a12;
+        l0[i] = y1[0]; l1[i] = y1[1]; l2[i] = y1[2]; l3[i] = y1[3];
+    }
+
+    for(auto j = 0_uz;j < NUM_LINES;++j)
+    {
+        first[j]->setComponents(z01[j], z02[j]);
+        second[j]->setComponents(z11[j], z12[j]);
+    }
+#else
+    for(auto j = 0_uz;j < NUM_LINES;++j)
+    {
+        const auto line = std::span{lines[j]}.first(todo);
+        DualBiquad{*first[j], *second[j]}.process(line, line);
+    }
+#endif
+}
+
 struct DelayLineI {
     /* The delay lines use interleaved samples, with the lengths being powers
      * of 2 to allow the use of bit-masking instead of a modulus for wrapping.
@@ -372,22 +473,21 @@ struct DelayLineU {
         offset &= stride-1;
         for(auto i = 0_uz;i < count;)
         {
-            auto td = std::min(stride - offset, count - i);
-            do {
-                const auto src = std::array{in[0][i], in[1][i], in[2][i], in[3][i]};
-                ++i;
-
-                const auto f = std::array{
-                    (src[0]          - src[1] - src[2] - src[3]) * 0.5f,
-                    (src[1] - src[0]          - src[2] - src[3]) * 0.5f,
-                    (src[2] - src[0] - src[1]          - src[3]) * 0.5f,
-                    (src[3] - src[0] - src[1] - src[2]         ) * 0.5f};
-                mLine[0*stride + offset] = f[0];
-                mLine[1*stride + offset] = f[1];
-                mLine[2*stride + offset] = f[2];
-                mLine[3*stride + offset] = f[3];
-                ++offset;
-            } while(--td);
+            const auto td = std::min(stride - offset, count - i);
+            const auto *in0 = in[0].data() + i, *in1 = in[1].data() + i;
+            const auto *in2 = in[2].data() + i, *in3 = in[3].data() + i;
+            auto *out0 = mLine.data() + offset, *out1 = out0 + stride;
+            auto *out2 = out1 + stride, *out3 = out2 + stride;
+            REVERB_VECTORIZE_LOOP
+            for(auto k = 0_uz;k < td;++k)
+            {
+                const auto src = std::array{in0[k], in1[k], in2[k], in3[k]};
+                out0[k] = (src[0]          - src[1] - src[2] - src[3]) * 0.5f;
+                out1[k] = (src[1] - src[0]          - src[2] - src[3]) * 0.5f;
+                out2[k] = (src[2] - src[0] - src[1]          - src[3]) * 0.5f;
+                out3[k] = (src[3] - src[0] - src[1] - src[2]         ) * 0.5f;
+            }
+            i += td;
             offset = 0;
         }
     }
@@ -421,9 +521,7 @@ struct T60Filter {
     void calcCoeffs(float length, float lfDecayTime, float mfDecayTime, float hfDecayTime,
         float lf0norm, float hf0norm);
 
-    /* Applies the two T60 damping filter sections. */
-    void process(std::span<float> const samples) noexcept NONBLOCKING
-    { DualBiquad{mHFFilter, mLFFilter}.process(samples, samples); }
+    /* (The two T60 damping filter sections run for the four lines at once: DualBiquadLines.) */
 
     void clear() noexcept NONBLOCKING { mHFFilter.clear(); mLFFilter.clear(); }
 };
@@ -474,6 +572,16 @@ struct Modulation {
     void updateModulator(float modTime, float modDepth, float frequency);
 
     auto calcDelays(std::size_t todo) -> std::span<unsigned const>;
+
+    /* Whether any delay calcDelays makes is above 0. (lfo+1) is at most 2 and the delays are truncated, so with a
+     * scaled depth under 0.5 they are all 0, and the cubic filter at phase 0 is {0, 1, 0, 0}: one sample, the one
+     * before the tap. Most reverb presets have no modulation at all.
+     */
+    [[nodiscard]]
+    auto moves() const noexcept -> bool { return Depth*float{gCubicTable.sTableSteps} >= 0.5f; }
+
+    /* Advances the LFO as calcDelays would, without the delays. */
+    void skipDelays(std::size_t const todo) noexcept { Index += Step*static_cast<unsigned>(todo); }
 
     void clear() noexcept
     {
@@ -1441,6 +1549,7 @@ void VectorScatter(float const xCoeff, float const yCoeff,
 {
     ASSUME(count > 0);
 
+    REVERB_VECTORIZE_LOOP
     for(auto i = 0_uz;i < count;++i)
     {
         auto src = std::array{samples[0][i], samples[1][i], samples[2][i], samples[3][i]};
@@ -1461,6 +1570,7 @@ void VectorScatterRev(float const xCoeff, float const yCoeff,
 {
     ASSUME(count > 0);
 
+    REVERB_VECTORIZE_LOOP
     for(auto i = 0_uz;i < count;++i)
     {
         auto src = std::array{samples[0][i], samples[1][i], samples[2][i], samples[3][i]};
@@ -1483,6 +1593,56 @@ void VectorScatterRev(float const xCoeff, float const yCoeff,
 void VecAllpass::process(const std::span<ReverbUpdateLine,NUM_LINES> samples, std::size_t offset,
     float const xCoeff, float const yCoeff, std::size_t const todo) const noexcept
 {
+#if REVERB_LINE_VECTOR
+    /* Each line's all-pass reads its own delay and writes the scattered
+     * result for all four lines at the current offset: one line per lane,
+     * sample by sample. The reads are always of samples written (and
+     * scattered) before, as in the block version below, so it is the same
+     * arithmetic and the same result.
+     */
+    const auto delaymask = std::size_t{Delay.mLine.size()/NUM_LINES - 1_uz};
+    auto *const delaybuf = Delay.mLine.data();
+    const auto feed = LineVector{Coeff, Coeff, Coeff, Coeff};
+    const auto x = LineVector{xCoeff, xCoeff, xCoeff, xCoeff};
+    const auto y = LineVector{yCoeff, yCoeff, yCoeff, yCoeff};
+    auto &l0 = samples[0], &l1 = samples[1], &l2 = samples[2], &l3 = samples[3];
+
+    ASSUME(todo > 0);
+
+    for(auto base = 0_uz;base < todo;)
+    {
+        /* A run in which no read or write position wraps. */
+        auto readpos = std::array<std::size_t, NUM_LINES>{};
+        std::ranges::transform(Offset, readpos.begin(),
+            [offset,delaymask](std::size_t const delay) noexcept -> std::size_t
+        { return (offset-delay) & delaymask; });
+        offset &= delaymask;
+        const auto maxoff = std::max(std::ranges::max(readpos), offset);
+        const auto td = std::min(delaymask+1_uz - maxoff, todo - base);
+
+        const auto *r0 = delaybuf + readpos[0]*NUM_LINES + 0;
+        const auto *r1 = delaybuf + readpos[1]*NUM_LINES + 1;
+        const auto *r2 = delaybuf + readpos[2]*NUM_LINES + 2;
+        const auto *r3 = delaybuf + readpos[3]*NUM_LINES + 3;
+        auto *w = delaybuf + offset*NUM_LINES;
+        for(auto i = base;i < base+td;++i)
+        {
+            const auto input = LineVector{l0[i], l1[i], l2[i], l3[i]};
+            const auto delayed = LineVector{*r0, *r1, *r2, *r3};
+            r0 += NUM_LINES; r1 += NUM_LINES; r2 += NUM_LINES; r3 += NUM_LINES;
+
+            const auto out = delayed - feed*input;
+            const auto in = input + feed*out;
+            const auto scattered = x*in + y*ScatterSums(in);
+            std::memcpy(w, &scattered, sizeof(scattered));
+            w += NUM_LINES;
+
+            l0[i] = out[0]; l1[i] = out[1]; l2[i] = out[2]; l3[i] = out[3];
+        }
+        offset += td;
+        base += td;
+    }
+#else
     const auto delaymask = std::size_t{Delay.mLine.size()/NUM_LINES - 1_uz};
     const auto delaybuf = Delay.mLine;
     const auto feedCoeff = Coeff;
@@ -1531,6 +1691,7 @@ void VecAllpass::process(const std::span<ReverbUpdateLine,NUM_LINES> samples, st
         offset += td;
         base += td;
     }
+#endif
 }
 
 /* This applies a more typical all-pass to each line, without the scattering
@@ -1550,21 +1711,33 @@ void Allpass4::process(std::span<ReverbUpdateLine, NUM_LINES> const samples,
         const auto delaybuf = delay.get(j);
         auto dstoffset = offset;
         auto vap_offset = offset - Offset[j];
+        /* A run reads [dst-delay, dst-delay+td) and writes [dst, dst+td) of
+         * the circular line: no longer than the delay (and than the rest of
+         * the line), its reads never meet its writes, so its samples are
+         * independent.
+         */
+        const auto runlimit = std::max(std::min(Offset[j], delaybuf.size()-Offset[j]), 1_uz);
         while(!lineio.empty())
         {
             vap_offset &= delaybuf.size()-1;
             dstoffset &= delaybuf.size()-1;
 
             const auto maxoff = std::max(dstoffset, vap_offset);
-            const auto td = std::min(lineio.size(), delaybuf.size()-maxoff);
+            const auto td = std::min({lineio.size(), delaybuf.size()-maxoff, runlimit});
 
-            std::ranges::transform(lineio.first(td), lineio.begin(),
-                [delaybuf,feedCoeff,&vap_offset,&dstoffset](float const x) -> float
+            const auto *const src = delaybuf.data() + vap_offset;
+            auto *const dst = delaybuf.data() + dstoffset;
+            auto *const io = lineio.data();
+            REVERB_VECTORIZE_INDEPENDENT_LOOP
+            for(auto k = 0_uz;k < td;++k)
             {
-                const auto y = delaybuf[vap_offset++] - feedCoeff*x;
-                delaybuf[dstoffset++] = x + feedCoeff*y;
-                return y;
-            });
+                const auto x = io[k];
+                const auto y = src[k] - feedCoeff*x;
+                dst[k] = x + feedCoeff*y;
+                io[k] = y;
+            }
+            vap_offset += td;
+            dstoffset += td;
             lineio = lineio.subspan(td);
         }
     }
@@ -1615,8 +1788,10 @@ void ReverbPipeline::processEarly(DelayLineU const &main_delay, std::size_t offs
             auto early_delay_tap1 = offset - mEarlyDelayTap[j][1];
             mEarlyDelayTap[j][0] = mEarlyDelayTap[j][1];
             auto fadeCount = 0.0f;
+            /* An unchanged tap needs no fade: lerp(a, a, t) is a. */
+            const auto steady = early_delay_tap0 == early_delay_tap1 && earlycoeff0 == earlycoeff1;
 
-            auto tmp = tempSamples[j].begin();
+            auto *const tmp = tempSamples[j].data();
             for(auto i = 0_uz;i < todo;)
             {
                 early_delay_tap0 &= input.size()-1;
@@ -1624,24 +1799,34 @@ void ReverbPipeline::processEarly(DelayLineU const &main_delay, std::size_t offs
                 const auto max_tap = std::max(early_delay_tap0, early_delay_tap1);
                 const auto td = std::min(input.size()-max_tap, todo-i);
 
-                tmp = std::ranges::transform(input.subspan(early_delay_tap0, td),
-                    input.subspan(early_delay_tap1, td), tmp,
-                    [earlycoeff0,earlycoeff1,fadeStep,&fadeCount](float const in0, float const in1)
-                        noexcept -> float
+                const auto *const in0 = input.data() + early_delay_tap0;
+                const auto *const in1 = input.data() + early_delay_tap1;
+                auto *const dst = tmp + i;
+                if(steady)
                 {
-                    auto const ret = al::lerp(in0*earlycoeff0, in1*earlycoeff1,
-                        fadeStep*fadeCount);
-                    fadeCount += 1.0f;
-                    return ret;
-                }).out;
+                    REVERB_VECTORIZE_LOOP
+                    for(auto k = 0u;k < td;++k)
+                        dst[k] = in0[k]*earlycoeff0;
+                }
+                else
+                {
+                    REVERB_VECTORIZE_LOOP
+                    for(auto k = 0u;k < td;++k)
+                        dst[k] = al::lerp(in0[k]*earlycoeff0, in1[k]*earlycoeff1,
+                            fadeStep*(fadeCount + static_cast<float>(k)));
+                    fadeCount += static_cast<float>(td);
+                }
                 early_delay_tap0 += td;
                 early_delay_tap1 += td;
                 i += td;
             }
 
-            /* Band-pass the incoming samples. */
-            mFilter[j].process(std::span{tempSamples[j]}.first(todo), tempSamples[j]);
         }
+
+        /* Band-pass the incoming samples (the four lines at once). */
+        DualBiquadLines(tempSamples, todo,
+            {&mFilter[0].Lp, &mFilter[1].Lp, &mFilter[2].Lp, &mFilter[3].Lp},
+            {&mFilter[0].Hp, &mFilter[1].Hp, &mFilter[2].Hp, &mFilter[3].Hp});
 
         /* Apply an all-pass, to help color the initial reflections. */
         mEarly.Allpass.process(tempSamples, offset, todo);
@@ -1659,18 +1844,21 @@ void ReverbPipeline::processEarly(DelayLineU const &main_delay, std::size_t offs
             {
                 delay_tap &= delaybuf.size()-1;
 
-                const auto delaySrc = delaybuf | std::views::drop(delay_tap)
-                    | std::views::take(tmp.size());
+                const auto td = std::min(tmp.size(), delaybuf.size()-delay_tap);
+                const auto *const delaySrc = delaybuf.data() + delay_tap;
+                const auto *const mainSrc = tmp.data();
+                auto *const dst = std::to_address(out);
 
                 /* Combine the main input with the attenuated delayed echo for
                  * the early output.
                  */
-                out = std::ranges::transform(delaySrc, tmp, out,
-                    [delay_coeff](float const delayspl, float const mainspl) noexcept -> float
-                { return delayspl*delay_coeff + mainspl; }).out;
+                REVERB_VECTORIZE_LOOP
+                for(auto k = 0_uz;k < td;++k)
+                    dst[k] = delaySrc[k]*delay_coeff + mainSrc[k];
 
-                tmp = tmp.subspan(delaySrc.size());
-                delay_tap += delaySrc.size();
+                out += static_cast<std::ptrdiff_t>(td);
+                tmp = tmp.subspan(td);
+                delay_tap += td;
             }
         }
 
@@ -1741,8 +1929,15 @@ void ReverbPipeline::processLate(std::size_t offset, std::size_t const samplesTo
         const auto todo = std::min(std::min(mLate.Offset[0],MAX_UPDATE_SAMPLES), samplesToDo-base);
         ASSUME(todo > 0);
 
-        /* First, calculate the modulated delays for the late feedback. */
-        const auto delays = mLate.Mod.calcDelays(todo);
+        /* First, calculate the modulated delays for the late feedback (none
+         * when the modulation is too shallow to move the read point).
+         */
+        const auto modulated = mLate.Mod.moves();
+        auto delays = std::span<unsigned const>{};
+        if(modulated)
+            delays = mLate.Mod.calcDelays(todo);
+        else
+            mLate.Mod.skipDelays(todo);
 
         /* Now load samples from the feedback delay lines. Filter the signal to
          * apply its frequency-dependent decay.
@@ -1752,6 +1947,29 @@ void ReverbPipeline::processLate(std::size_t offset, std::size_t const samplesTo
             const auto input = late_delay.get(j);
             const auto midGain = mLate.T60[j].mMidGain;
             auto late_feedb_tap = std::size_t{offset - mLate.Offset[j]};
+
+            if(!modulated)
+            {
+                /* The sample before the tap, as the cubic filter at phase 0
+                 * gives it.
+                 */
+                auto tap = late_feedb_tap - 1_uz;
+                auto out = tempSamples[j].begin();
+                for(auto left = todo;left > 0;)
+                {
+                    tap &= input.size()-1;
+                    const auto td = std::min(left, input.size()-tap);
+                    const auto *const src = input.data() + tap;
+                    auto *const dst = std::to_address(out);
+                    REVERB_VECTORIZE_LOOP
+                    for(auto k = 0_uz;k < td;++k)
+                        dst[k] = src[k] * midGain;
+                    out += static_cast<std::ptrdiff_t>(td);
+                    tap += td;
+                    left -= td;
+                }
+                continue;
+            }
 
             std::ranges::transform(delays, tempSamples[j].begin(),
                 [input,midGain,&late_feedb_tap](std::size_t const idelay) -> float
@@ -1777,9 +1995,12 @@ void ReverbPipeline::processLate(std::size_t offset, std::size_t const samplesTo
                     + out3*gCubicTable.getCoeff3(delayoffset);
                 return out * midGain;
             });
-
-            mLate.T60[j].process(std::span{tempSamples[j]}.first(todo));
         }
+        DualBiquadLines(tempSamples, todo,
+            {&mLate.T60[0].mHFFilter, &mLate.T60[1].mHFFilter, &mLate.T60[2].mHFFilter,
+                &mLate.T60[3].mHFFilter},
+            {&mLate.T60[0].mLFFilter, &mLate.T60[1].mLFFilter, &mLate.T60[2].mLFFilter,
+                &mLate.T60[3].mLFFilter});
 
         /* Next load decorrelated samples from the main delay lines. */
         const auto fadeStep = 1.0f / static_cast<float>(todo);
@@ -1802,16 +2023,30 @@ void ReverbPipeline::processLate(std::size_t offset, std::size_t const samplesTo
                 const auto max_delay_tap = std::max(late_delay_tap0, late_delay_tap1);
                 const auto td = std::min(samples.size(), input.size()-max_delay_tap);
 
-                std::ranges::transform(samples.first(td), samples.begin(),
-                    [input,densityGain,densityStep,&late_delay_tap0,&late_delay_tap1,&fadeCount]
-                    (float const sample) noexcept -> float
+                const auto *const in0 = input.data() + late_delay_tap0;
+                const auto *const in1 = input.data() + late_delay_tap1;
+                auto *const io = samples.data();
+                if(densityStep == 0.0f)
                 {
-                    const auto fade0 = densityGain - densityStep*fadeCount;
-                    const auto fade1 = densityStep*fadeCount;
-                    fadeCount += 1.0f;
-                    return input[late_delay_tap0++]*fade0 + input[late_delay_tap1++]*fade1
-                        + sample;
-                });
+                    /* Unchanged taps: fade0 is densityGain, fade1 is 0. */
+                    REVERB_VECTORIZE_LOOP
+                    for(auto k = 0u;k < td;++k)
+                        io[k] = in0[k]*densityGain + io[k];
+                }
+                else
+                {
+                    REVERB_VECTORIZE_LOOP
+                    for(auto k = 0u;k < td;++k)
+                    {
+                        const auto fc = fadeCount + static_cast<float>(k);
+                        const auto fade0 = densityGain - densityStep*fc;
+                        const auto fade1 = densityStep*fc;
+                        io[k] = in0[k]*fade0 + in1[k]*fade1 + io[k];
+                    }
+                    fadeCount += static_cast<float>(td);
+                }
+                late_delay_tap0 += td;
+                late_delay_tap1 += td;
                 samples = samples.subspan(td);
             }
         }
@@ -1857,13 +2092,43 @@ void ReverbState::process(std::size_t const samplesToDo,
     const auto numInput = std::min(samplesIn.size(), NUM_LINES);
     for(const auto c : std::views::iota(0_uz, NUM_LINES))
     {
+        if(numInput == NUM_LINES)
+        {
+            /* The four inputs' sum in one pass, straight into the line, in
+             * the order of the passes below (0 + in0*g0, then + in1*g1...).
+             */
+            const auto &gains = B2A[c];
+            const auto *const in0 = samplesIn[0].data(), *const in1 = samplesIn[1].data();
+            const auto *const in2 = samplesIn[2].data(), *const in3 = samplesIn[3].data();
+            const auto line = mMainDelay.get(c);
+            auto pos = offset & (line.size()-1);
+            for(auto base = 0_uz;base < samplesToDo;)
+            {
+                const auto td = std::min(samplesToDo-base, line.size()-pos);
+                auto *const dst = line.data() + pos;
+                REVERB_VECTORIZE_LOOP
+                for(auto k = 0_uz;k < td;++k)
+                {
+                    const auto i = base + k;
+                    dst[k] = 0.0f + in0[i]*gains[0] + in1[i]*gains[1] + in2[i]*gains[2]
+                        + in3[i]*gains[3];
+                }
+                base += td;
+                pos = 0;
+            }
+            continue;
+        }
+
         const auto tmpspan = std::span{std::assume_aligned<16>(mTempLine.data()), samplesToDo};
         std::ranges::fill(tmpspan, 0.0f);
         for(const auto i : std::views::iota(0_uz, numInput))
         {
-            std::ranges::transform(tmpspan, samplesIn[i], tmpspan.begin(),
-                [gain=B2A[c][i]](float const sample, float const in) noexcept -> float
-            { return sample + in*gain; });
+            const auto gain = B2A[c][i];
+            const auto *const in = samplesIn[i].data();
+            auto *const tmp = tmpspan.data();
+            REVERB_VECTORIZE_LOOP
+            for(auto k = 0_uz;k < samplesToDo;++k)
+                tmp[k] = tmp[k] + in[k]*gain;
         }
 
         mMainDelay.write(offset, c, tmpspan);

@@ -258,7 +258,67 @@ void Resample_FastBSinc_SSE(InterpState const *const state, std::span<float cons
 
     ASSUME(bsinc.l <= MaxResamplerEdge);
     auto pos = std::size_t{MaxResamplerEdge-bsinc.l};
-    std::ranges::generate(dst, [&pos,&frac,src,increment,filter,m]() -> float
+
+    /* Two output samples per pass: two independent chains of dependent
+     * multiply-adds, each sample computed exactly as on its own, in the same
+     * order (see Resample_FastBSinc_NEON).
+     */
+    auto out = dst.begin();
+    auto remaining = dst.size();
+    for(;remaining >= 2;remaining -= 2)
+    {
+        // Calculate the phase indices and factors.
+        auto const pi0 = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi0 < BSincPhaseCount);
+        auto const pf0 = gsl::narrow_cast<float>(frac&BSincPhaseDiffMask)*(1.0f/BSincPhaseDiffOne);
+        auto const pos0 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        auto const pi1 = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi1 < BSincPhaseCount);
+        auto const pf1 = gsl::narrow_cast<float>(frac&BSincPhaseDiffMask)*(1.0f/BSincPhaseDiffOne);
+        auto const pos1 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        // Apply the phase interpolated filters.
+        auto r0 = _mm_setzero_ps();
+        auto r1 = _mm_setzero_ps();
+        {
+            auto const pf0_4 = _mm_set1_ps(pf0);
+            auto const pf1_4 = _mm_set1_ps(pf1);
+            /* The ranges are checked once per sample here, not for each load
+             * in the loop.
+             */
+            auto const fil0 = filter.subspan(2_uz*m*pi0, m).data();
+            auto const phd0 = filter.subspan(2_uz*m*pi0 + m, m).data();
+            auto const src0 = src.subspan(pos0, m).data();
+            auto const fil1 = filter.subspan(2_uz*m*pi1, m).data();
+            auto const phd1 = filter.subspan(2_uz*m*pi1 + m, m).data();
+            auto const src1 = src.subspan(pos1, m).data();
+            auto td = m >> 2;
+            auto j = 0_uz;
+
+            do {
+                /* f = fil + pf*phd */
+                auto const f0 = vmadd(_mm_load_ps(fil0+j), pf0_4, _mm_load_ps(phd0+j));
+                auto const f1 = vmadd(_mm_load_ps(fil1+j), pf1_4, _mm_load_ps(phd1+j));
+                /* r += f*src */
+                r0 = vmadd(r0, f0, _mm_loadu_ps(src0+j));
+                r1 = vmadd(r1, f1, _mm_loadu_ps(src1+j));
+                j += 4;
+            } while(--td);
+        }
+        r0 = _mm_add_ps(r0, _mm_shuffle_ps(r0, r0, _MM_SHUFFLE(0, 1, 2, 3)));
+        r1 = _mm_add_ps(r1, _mm_shuffle_ps(r1, r1, _MM_SHUFFLE(0, 1, 2, 3)));
+        r0 = _mm_add_ps(r0, _mm_movehl_ps(r0, r0));
+        r1 = _mm_add_ps(r1, _mm_movehl_ps(r1, r1));
+        out[0] = _mm_cvtss_f32(r0);
+        out[1] = _mm_cvtss_f32(r1);
+        out += 2;
+    }
+    if(remaining)
     {
         // Calculate the phase index and factor.
         auto const pi = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi < BSincPhaseCount);
@@ -268,28 +328,24 @@ void Resample_FastBSinc_SSE(InterpState const *const state, std::span<float cons
         auto r4 = _mm_setzero_ps();
         {
             auto const pf4 = _mm_set1_ps(pf);
-            auto const fil = filter.subspan(2_uz*m*pi);
-            auto const phd = fil.subspan(m);
+            auto const fil = filter.subspan(2_uz*m*pi, m).data();
+            auto const phd = filter.subspan(2_uz*m*pi + m, m).data();
+            auto const srcp = src.subspan(pos, m).data();
             auto td = m >> 2;
             auto j = 0_uz;
 
             do {
                 /* f = fil + pf*phd */
-                auto const f4 = vmadd(_mm_load_ps(&fil[j]), pf4, _mm_load_ps(&phd[j]));
+                auto const f4 = vmadd(_mm_load_ps(fil+j), pf4, _mm_load_ps(phd+j));
                 /* r += f*src */
-                r4 = vmadd(r4, f4, _mm_loadu_ps(&src[pos+j]));
+                r4 = vmadd(r4, f4, _mm_loadu_ps(srcp+j));
                 j += 4;
             } while(--td);
         }
         r4 = _mm_add_ps(r4, _mm_shuffle_ps(r4, r4, _MM_SHUFFLE(0, 1, 2, 3)));
         r4 = _mm_add_ps(r4, _mm_movehl_ps(r4, r4));
-        auto const output = _mm_cvtss_f32(r4);
-
-        frac += increment;
-        pos  += frac>>MixerFracBits;
-        frac &= MixerFracMask;
-        return output;
-    });
+        *out = _mm_cvtss_f32(r4);
+    }
 }
 
 void Resample_BSinc_SSE(InterpState const *const state, std::span<float const> const src,
@@ -306,7 +362,75 @@ void Resample_BSinc_SSE(InterpState const *const state, std::span<float const> c
 
     ASSUME(bsinc.l <= MaxResamplerEdge);
     auto pos = std::size_t{MaxResamplerEdge-bsinc.l};
-    std::ranges::generate(dst, [&pos,&frac,src,increment,sf4,m,filter]() -> float
+
+    /* Two output samples per pass: two independent chains of dependent
+     * multiply-adds, each sample computed exactly as on its own, in the same
+     * order (see Resample_FastBSinc_NEON).
+     */
+    auto out = dst.begin();
+    auto remaining = dst.size();
+    for(;remaining >= 2;remaining -= 2)
+    {
+        // Calculate the phase indices and factors.
+        auto const pi0 = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi0 < BSincPhaseCount);
+        auto const pf0 = gsl::narrow_cast<float>(frac&BSincPhaseDiffMask)*(1.0f/BSincPhaseDiffOne);
+        auto const pos0 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        auto const pi1 = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi1 < BSincPhaseCount);
+        auto const pf1 = gsl::narrow_cast<float>(frac&BSincPhaseDiffMask)*(1.0f/BSincPhaseDiffOne);
+        auto const pos1 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        // Apply the scale and phase interpolated filters.
+        auto r0 = _mm_setzero_ps();
+        auto r1 = _mm_setzero_ps();
+        {
+            auto const pf0_4 = _mm_set1_ps(pf0);
+            auto const pf1_4 = _mm_set1_ps(pf1);
+            /* The ranges are checked once per sample here, not for each load
+             * in the loop.
+             */
+            auto const fil0 = filter.subspan(2_uz*pi0*m, m).data();
+            auto const phd0 = filter.subspan(2_uz*pi0*m + m, m).data();
+            auto const scd0 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi0*m, m).data();
+            auto const spd0 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi0*m + m, m).data();
+            auto const src0 = src.subspan(pos0, m).data();
+            auto const fil1 = filter.subspan(2_uz*pi1*m, m).data();
+            auto const phd1 = filter.subspan(2_uz*pi1*m + m, m).data();
+            auto const scd1 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi1*m, m).data();
+            auto const spd1 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi1*m + m, m).data();
+            auto const src1 = src.subspan(pos1, m).data();
+            auto td = m >> 2;
+            auto j = 0_uz;
+
+            do {
+                /* f = ((fil + sf*scd) + pf*(phd + sf*spd)) */
+                auto const f0 = vmadd(
+                    vmadd(_mm_load_ps(fil0+j), sf4, _mm_load_ps(scd0+j)),
+                    pf0_4, vmadd(_mm_load_ps(phd0+j), sf4, _mm_load_ps(spd0+j)));
+                auto const f1 = vmadd(
+                    vmadd(_mm_load_ps(fil1+j), sf4, _mm_load_ps(scd1+j)),
+                    pf1_4, vmadd(_mm_load_ps(phd1+j), sf4, _mm_load_ps(spd1+j)));
+                /* r += f*src */
+                r0 = vmadd(r0, f0, _mm_loadu_ps(src0+j));
+                r1 = vmadd(r1, f1, _mm_loadu_ps(src1+j));
+                j += 4;
+            } while(--td);
+        }
+        r0 = _mm_add_ps(r0, _mm_shuffle_ps(r0, r0, _MM_SHUFFLE(0, 1, 2, 3)));
+        r1 = _mm_add_ps(r1, _mm_shuffle_ps(r1, r1, _MM_SHUFFLE(0, 1, 2, 3)));
+        r0 = _mm_add_ps(r0, _mm_movehl_ps(r0, r0));
+        r1 = _mm_add_ps(r1, _mm_movehl_ps(r1, r1));
+        out[0] = _mm_cvtss_f32(r0);
+        out[1] = _mm_cvtss_f32(r1);
+        out += 2;
+    }
+    if(remaining)
     {
         // Calculate the phase index and factor.
         auto const pi = std::size_t{frac >> BSincPhaseDiffBits}; ASSUME(pi < BSincPhaseCount);
@@ -316,32 +440,28 @@ void Resample_BSinc_SSE(InterpState const *const state, std::span<float const> c
         auto r4 = _mm_setzero_ps();
         {
             auto const pf4 = _mm_set1_ps(pf);
-            auto const fil = filter.subspan(2_uz*pi*m);
-            auto const phd = fil.subspan(m);
-            auto const scd = fil.subspan(2_uz*BSincPhaseCount*m);
-            auto const spd = scd.subspan(m);
+            auto const fil = filter.subspan(2_uz*pi*m, m).data();
+            auto const phd = filter.subspan(2_uz*pi*m + m, m).data();
+            auto const scd = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi*m, m).data();
+            auto const spd = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi*m + m, m).data();
+            auto const srcp = src.subspan(pos, m).data();
             auto td = m >> 2;
             auto j = 0_uz;
 
             do {
                 /* f = ((fil + sf*scd) + pf*(phd + sf*spd)) */
                 auto const f4 = vmadd(
-                    vmadd(_mm_load_ps(&fil[j]), sf4, _mm_load_ps(&scd[j])),
-                    pf4, vmadd(_mm_load_ps(&phd[j]), sf4, _mm_load_ps(&spd[j])));
+                    vmadd(_mm_load_ps(fil+j), sf4, _mm_load_ps(scd+j)),
+                    pf4, vmadd(_mm_load_ps(phd+j), sf4, _mm_load_ps(spd+j)));
                 /* r += f*src */
-                r4 = vmadd(r4, f4, _mm_loadu_ps(&src[pos+j]));
+                r4 = vmadd(r4, f4, _mm_loadu_ps(srcp+j));
                 j += 4;
             } while(--td);
         }
         r4 = _mm_add_ps(r4, _mm_shuffle_ps(r4, r4, _MM_SHUFFLE(0, 1, 2, 3)));
         r4 = _mm_add_ps(r4, _mm_movehl_ps(r4, r4));
-        auto const output = _mm_cvtss_f32(r4);
-
-        frac += increment;
-        pos  += frac>>MixerFracBits;
-        frac &= MixerFracMask;
-        return output;
-    });
+        *out = _mm_cvtss_f32(r4);
+    }
 }
 
 

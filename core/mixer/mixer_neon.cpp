@@ -359,7 +359,67 @@ void Resample_FastBSinc_NEON(InterpState const *const state, std::span<float con
 
     ASSUME(bsinc.l <= MaxResamplerEdge);
     auto pos = std::size_t{MaxResamplerEdge-bsinc.l};
-    std::ranges::generate(dst, [&pos,&frac,src,increment,m,filter]() -> float
+
+    /* Two output samples per pass. Each sum is a chain of dependent
+     * multiply-adds, which an in-order core (a phone's little cores) cannot
+     * overlap with the next sample's; two independent chains keep its pipes
+     * busy. Each sample is computed exactly as on its own, in the same order,
+     * so the output is unchanged.
+     */
+    auto out = dst.begin();
+    auto remaining = dst.size();
+    for(;remaining >= 2;remaining -= 2)
+    {
+        // Calculate the phase indices and factors.
+        auto const pi0 = frac >> BSincPhaseDiffBits; ASSUME(pi0 < BSincPhaseCount);
+        auto const pf0 = static_cast<float>(frac&BSincPhaseDiffMask)*float{1.0f/BSincPhaseDiffOne};
+        auto const pos0 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        auto const pi1 = frac >> BSincPhaseDiffBits; ASSUME(pi1 < BSincPhaseCount);
+        auto const pf1 = static_cast<float>(frac&BSincPhaseDiffMask)*float{1.0f/BSincPhaseDiffOne};
+        auto const pos1 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        // Apply the phase interpolated filters.
+        auto r0 = vdupq_n_f32(0.0f);
+        auto r1 = vdupq_n_f32(0.0f);
+        {
+            auto const pf0_4 = vdupq_n_f32(pf0);
+            auto const pf1_4 = vdupq_n_f32(pf1);
+            /* The ranges are checked once per sample here, not for each load
+             * in the loop.
+             */
+            auto const fil0 = filter.subspan(2_uz*pi0*m, m).data();
+            auto const phd0 = filter.subspan(2_uz*pi0*m + m, m).data();
+            auto const src0 = src.subspan(pos0, m).data();
+            auto const fil1 = filter.subspan(2_uz*pi1*m, m).data();
+            auto const phd1 = filter.subspan(2_uz*pi1*m + m, m).data();
+            auto const src1 = src.subspan(pos1, m).data();
+            auto td = m >> 2_uz;
+            auto j = 0_uz;
+
+            do {
+                /* f = fil + pf*phd */
+                auto const f0 = vmlaq_f32(vld1q_f32(fil0+j), pf0_4, vld1q_f32(phd0+j));
+                auto const f1 = vmlaq_f32(vld1q_f32(fil1+j), pf1_4, vld1q_f32(phd1+j));
+                /* r += f*src */
+                r0 = vmlaq_f32(r0, f0, vld1q_f32(src0+j));
+                r1 = vmlaq_f32(r1, f1, vld1q_f32(src1+j));
+                j += 4;
+            } while(--td);
+        }
+        r0 = vaddq_f32(r0, vrev64q_f32(r0));
+        r1 = vaddq_f32(r1, vrev64q_f32(r1));
+        out[0] = vget_lane_f32(vadd_f32(vget_low_f32(r0), vget_high_f32(r0)), 0);
+        out[1] = vget_lane_f32(vadd_f32(vget_low_f32(r1), vget_high_f32(r1)), 0);
+        out += 2;
+    }
+    if(remaining)
     {
         // Calculate the phase index and factor.
         auto const pi = frac >> BSincPhaseDiffBits; ASSUME(pi < BSincPhaseCount);
@@ -369,27 +429,23 @@ void Resample_FastBSinc_NEON(InterpState const *const state, std::span<float con
         auto r4 = vdupq_n_f32(0.0f);
         {
             auto const pf4 = vdupq_n_f32(pf);
-            auto const fil = filter.subspan(2_uz*pi*m);
-            auto const phd = fil.subspan(m);
+            auto const fil = filter.subspan(2_uz*pi*m, m).data();
+            auto const phd = filter.subspan(2_uz*pi*m + m, m).data();
+            auto const srcp = src.subspan(pos, m).data();
             auto td = m >> 2_uz;
             auto j = 0_uz;
 
             do {
                 /* f = fil + pf*phd */
-                auto const f4 = vmlaq_f32(vld1q_f32(&fil[j]), pf4, vld1q_f32(&phd[j]));
+                auto const f4 = vmlaq_f32(vld1q_f32(fil+j), pf4, vld1q_f32(phd+j));
                 /* r += f*src */
-                r4 = vmlaq_f32(r4, f4, vld1q_f32(&src[pos+j]));
+                r4 = vmlaq_f32(r4, f4, vld1q_f32(srcp+j));
                 j += 4;
             } while(--td);
         }
         r4 = vaddq_f32(r4, vrev64q_f32(r4));
-        auto const output = vget_lane_f32(vadd_f32(vget_low_f32(r4), vget_high_f32(r4)), 0);
-
-        frac += increment;
-        pos  += frac>>MixerFracBits;
-        frac &= MixerFracMask;
-        return output;
-    });
+        *out = vget_lane_f32(vadd_f32(vget_low_f32(r4), vget_high_f32(r4)), 0);
+    }
 }
 
 void Resample_BSinc_NEON(InterpState const *const state, std::span<float const> const src,
@@ -406,7 +462,72 @@ void Resample_BSinc_NEON(InterpState const *const state, std::span<float const> 
 
     ASSUME(bsinc.l <= MaxResamplerEdge);
     auto pos = std::size_t{MaxResamplerEdge-bsinc.l};
-    std::ranges::generate(dst, [&pos,&frac,src,increment,sf4,m,filter]() -> float
+
+    /* Two output samples per pass, as Resample_FastBSinc_NEON does: two
+     * independent sums, each computed exactly as on its own.
+     */
+    auto out = dst.begin();
+    auto remaining = dst.size();
+    for(;remaining >= 2;remaining -= 2)
+    {
+        // Calculate the phase indices and factors.
+        auto const pi0 = frac >> BSincPhaseDiffBits; ASSUME(pi0 < BSincPhaseCount);
+        auto const pf0 = static_cast<float>(frac&BSincPhaseDiffMask)*float{1.0f/BSincPhaseDiffOne};
+        auto const pos0 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        auto const pi1 = frac >> BSincPhaseDiffBits; ASSUME(pi1 < BSincPhaseCount);
+        auto const pf1 = static_cast<float>(frac&BSincPhaseDiffMask)*float{1.0f/BSincPhaseDiffOne};
+        auto const pos1 = pos;
+        frac += increment;
+        pos  += frac>>MixerFracBits;
+        frac &= MixerFracMask;
+
+        // Apply the scale and phase interpolated filters.
+        auto r0 = vdupq_n_f32(0.0f);
+        auto r1 = vdupq_n_f32(0.0f);
+        {
+            auto const pf0_4 = vdupq_n_f32(pf0);
+            auto const pf1_4 = vdupq_n_f32(pf1);
+            /* The ranges are checked once per sample here, not for each load
+             * in the loop.
+             */
+            auto const fil0 = filter.subspan(2_uz*pi0*m, m).data();
+            auto const phd0 = filter.subspan(2_uz*pi0*m + m, m).data();
+            auto const scd0 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi0*m, m).data();
+            auto const spd0 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi0*m + m, m).data();
+            auto const src0 = src.subspan(pos0, m).data();
+            auto const fil1 = filter.subspan(2_uz*pi1*m, m).data();
+            auto const phd1 = filter.subspan(2_uz*pi1*m + m, m).data();
+            auto const scd1 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi1*m, m).data();
+            auto const spd1 = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi1*m + m, m).data();
+            auto const src1 = src.subspan(pos1, m).data();
+            auto td = m >> 2_uz;
+            auto j = 0_uz;
+
+            do {
+                /* f = ((fil + sf*scd) + pf*(phd + sf*spd)) */
+                auto const f0 = vmlaq_f32(
+                    vmlaq_f32(vld1q_f32(fil0+j), sf4, vld1q_f32(scd0+j)),
+                    pf0_4, vmlaq_f32(vld1q_f32(phd0+j), sf4, vld1q_f32(spd0+j)));
+                auto const f1 = vmlaq_f32(
+                    vmlaq_f32(vld1q_f32(fil1+j), sf4, vld1q_f32(scd1+j)),
+                    pf1_4, vmlaq_f32(vld1q_f32(phd1+j), sf4, vld1q_f32(spd1+j)));
+                /* r += f*src */
+                r0 = vmlaq_f32(r0, f0, vld1q_f32(src0+j));
+                r1 = vmlaq_f32(r1, f1, vld1q_f32(src1+j));
+                j += 4;
+            } while(--td);
+        }
+        r0 = vaddq_f32(r0, vrev64q_f32(r0));
+        r1 = vaddq_f32(r1, vrev64q_f32(r1));
+        out[0] = vget_lane_f32(vadd_f32(vget_low_f32(r0), vget_high_f32(r0)), 0);
+        out[1] = vget_lane_f32(vadd_f32(vget_low_f32(r1), vget_high_f32(r1)), 0);
+        out += 2;
+    }
+    if(remaining)
     {
         // Calculate the phase index and factor.
         auto const pi = frac >> BSincPhaseDiffBits; ASSUME(pi < BSincPhaseCount);
@@ -416,31 +537,27 @@ void Resample_BSinc_NEON(InterpState const *const state, std::span<float const> 
         auto r4 = vdupq_n_f32(0.0f);
         {
             auto const pf4 = vdupq_n_f32(pf);
-            auto const fil = filter.subspan(2_uz*pi*m);
-            auto const phd = fil.subspan(m);
-            auto const scd = fil.subspan(2_uz*BSincPhaseCount*m);
-            auto const spd = scd.subspan(m);
+            auto const fil = filter.subspan(2_uz*pi*m, m).data();
+            auto const phd = filter.subspan(2_uz*pi*m + m, m).data();
+            auto const scd = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi*m, m).data();
+            auto const spd = filter.subspan(2_uz*BSincPhaseCount*m + 2_uz*pi*m + m, m).data();
+            auto const srcp = src.subspan(pos, m).data();
             auto td = m >> 2_uz;
             auto j = 0_uz;
 
             do {
                 /* f = ((fil + sf*scd) + pf*(phd + sf*spd)) */
                 auto const f4 = vmlaq_f32(
-                    vmlaq_f32(vld1q_f32(&fil[j]), sf4, vld1q_f32(&scd[j])),
-                    pf4, vmlaq_f32(vld1q_f32(&phd[j]), sf4, vld1q_f32(&spd[j])));
+                    vmlaq_f32(vld1q_f32(fil+j), sf4, vld1q_f32(scd+j)),
+                    pf4, vmlaq_f32(vld1q_f32(phd+j), sf4, vld1q_f32(spd+j)));
                 /* r += f*src */
-                r4 = vmlaq_f32(r4, f4, vld1q_f32(&src[pos+j]));
+                r4 = vmlaq_f32(r4, f4, vld1q_f32(srcp+j));
                 j += 4;
             } while(--td);
         }
         r4 = vaddq_f32(r4, vrev64q_f32(r4));
-        auto const output = vget_lane_f32(vadd_f32(vget_low_f32(r4), vget_high_f32(r4)), 0);
-
-        frac += increment;
-        pos  += frac>>MixerFracBits;
-        frac &= MixerFracMask;
-        return output;
-    });
+        *out = vget_lane_f32(vadd_f32(vget_low_f32(r4), vget_high_f32(r4)), 0);
+    }
 }
 
 

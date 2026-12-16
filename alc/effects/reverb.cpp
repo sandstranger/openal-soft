@@ -22,10 +22,10 @@
 
 #include "alc/effects/base.h"
 #include "core/bufferline.h"
-#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import core.ambi_utils;
 import core.context;
@@ -40,10 +40,9 @@ import core.mixer.defs;
 import core.mixparams;
 import gsl;
 import intrusive_ptr;
-import numeric;
+import opthelpers;
 import vector;
-import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -72,6 +71,7 @@ import zudl;
 #include "gsl/gsl"
 #include "intrusive_ptr.hpp"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "vector.hpp"
 #include "zudl.hpp"
 #endif
@@ -418,7 +418,7 @@ struct DelayLineU {
 
     void realizeLineOffset(std::span<float> const sampleBuffer) noexcept
     {
-        Expects(sampleBuffer.size() > 4 && !(sampleBuffer.size() & (sampleBuffer.size()-1)));
+        assert_check(sampleBuffer.size() > 4 && !(sampleBuffer.size() & (sampleBuffer.size()-1)));
         mLine = sampleBuffer;
     }
 
@@ -928,7 +928,7 @@ void ReverbState::allocLines(float const frequency)
         linelengths[oidx++] = count;
         totalSamples += count;
     }
-    Ensures(oidx == linelengths.size());
+    assert_check(oidx == linelengths.size());
 
     if(totalSamples != mSampleBuffer.size())
         decltype(mSampleBuffer)(totalSamples).swap(mSampleBuffer);
@@ -952,7 +952,7 @@ void ReverbState::allocLines(float const frequency)
         pipeline.mLate.Delay.realizeLineOffset(bufferspan.first(linelengths[oidx]));
         bufferspan = bufferspan.subspan(linelengths[oidx++]);
     }
-    Ensures(oidx == linelengths.size());
+    assert_check(oidx == linelengths.size());
 }
 
 void ReverbState::deviceUpdate(DeviceBase const *device, BufferStorage const*)

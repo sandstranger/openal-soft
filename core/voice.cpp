@@ -3,12 +3,11 @@
 #include "config_simd.h"
 
 #include "core/bufferline.h"
-#include "core/filters/nfc.h"
 #include "core/resampler_limits.hpp"
-#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import alstring;
 import core.ambi_utils;
@@ -19,6 +18,7 @@ import core.cpu_caps;
 import core.devformat;
 import core.device;
 import core.filters.biquad;
+import core.filters.nfc;
 import core.filters.splitter;
 import core.fmt_traits;
 import core.logging;
@@ -29,9 +29,9 @@ import core.storage_formats;
 import core.uhjfilter;
 import core.voice;
 import gsl;
-import numeric;
+import opthelpers;
 import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -60,6 +60,7 @@ import zudl;
 #include "core/devformat.hpp"
 #include "core/device.h"
 #include "core/filters/biquad.hpp"
+#include "core/filters/nfc.hpp"
 #include "core/filters/splitter.hpp"
 #include "core/fmt_traits.hpp"
 #include "core/logging.h"
@@ -71,6 +72,7 @@ import zudl;
 #include "core/voice.h"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -310,7 +312,7 @@ void LoadSamples(std::span<float> const dstSamples, std::span<T const> const src
     std::size_t const samplesPerBlock [[maybe_unused]]) noexcept
 {
     using TypeTraits = SampleInfo<T>;
-    Expects(srcChan < srcStep);
+    assert_check(srcChan < srcStep);
 
     auto ssrc = srcData.begin();
     std::advance(ssrc, srcOffset*srcStep + srcChan);
@@ -329,9 +331,9 @@ void LoadSamples<IMA4Data>(std::span<float> dstSamples, std::span<IMA4Data const
 {
     static constexpr auto MaxStepIndex = al::ssize_t{std::ssize(IMAStep_size) - 1};
 
-    Expects(srcStep > 0 && srcStep <= 2);
-    Expects(srcChan < srcStep);
-    Expects(samplesPerBlock > 1);
+    assert_check(srcStep > 0 && srcStep <= 2);
+    assert_check(srcChan < srcStep);
+    assert_check(samplesPerBlock > 1);
     auto const blockBytes = ((samplesPerBlock-1_uz)/2_uz + 4_uz)*srcStep;
 
     /* Skip to the ADPCM block containing the srcOffset sample. */
@@ -417,9 +419,9 @@ void LoadSamples<MSADPCMData>(std::span<float> dstSamples, std::span<MSADPCMData
     std::size_t const srcChan, std::size_t const srcOffset, std::size_t const srcStep,
     std::size_t const samplesPerBlock) noexcept
 {
-    Expects(srcStep > 0 && srcStep <= 2);
-    Expects(srcChan < srcStep);
-    Expects(samplesPerBlock > 2);
+    assert_check(srcStep > 0 && srcStep <= 2);
+    assert_check(srcChan < srcStep);
+    assert_check(samplesPerBlock > 2);
     auto const blockBytes = ((samplesPerBlock-2_uz)/2_uz + 7_uz)*srcStep;
 
     src = src.subspan(srcOffset / samplesPerBlock * blockBytes);
@@ -1220,7 +1222,7 @@ void Voice::mix(State const vstate, ContextBase& context, nanoseconds const devi
                 auto const LoopEnd = bufferListItem->mLoopEnd;
                 if(auto DataPosUInt = gsl::narrow_cast<unsigned>(bufPosInt); DataPosUInt >= LoopEnd)
                 {
-                    Expects(LoopEnd > LoopStart);
+                    assert_check(LoopEnd > LoopStart);
                     DataPosUInt = ((DataPosUInt-LoopStart)%(LoopEnd-LoopStart)) + LoopStart;
                     bufPosInt = gsl::narrow_cast<int>(DataPosUInt);
                 }

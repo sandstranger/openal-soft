@@ -21,24 +21,22 @@
 #include "config.h"
 #include "config_simd.h"
 
-#include "core/bsinc_defs.h"
 #include "core/bufferline.h"
-#include "core/filters/nfc.h"
-#include "core/mastering.h"
 #include "core/resampler_limits.hpp"
 #include "core/voice_change.h"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import alc.alu;
 import alstring;
 import atomic;
-import cemath;
 import core.ambi_utils;
 import core.async_event;
 import core.bformatdec;
 import core.bs2b;
+import core.bsinc_defs;
 import core.bsinc_tables;
 import core.buffer_storage;
 import core.context;
@@ -49,10 +47,12 @@ import core.device;
 import core.effects.base;
 import core.effectslot;
 import core.filters.biquad;
+import core.filters.nfc;
 import core.fpu_ctrl;
 import core.front_stablizer;
 import core.hrtf;
 import core.hrtfstore;
+import core.mastering;
 import core.mixer;
 import core.mixer.defs;
 import core.mixer.hrtfdefs;
@@ -60,14 +60,10 @@ import core.mixparams;
 import core.storage_formats;
 import core.uhjfilter;
 import core.voice;
-import envutils;
-import format;
 import gsl;
-import numeric;
 import opthelpers;
 import vecmat;
-import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -99,6 +95,7 @@ import zudl;
 #include "core/async_event.hpp"
 #include "core/bformatdec.hpp"
 #include "core/bs2b.hpp"
+#include "core/bsinc_defs.hpp"
 #include "core/bsinc_tables.hpp"
 #include "core/context.h"
 #include "core/cpu_caps.hpp"
@@ -109,10 +106,12 @@ import zudl;
 #include "core/effects/base.hpp"
 #include "core/effectslot.h"
 #include "core/filters/biquad.hpp"
+#include "core/filters/nfc.hpp"
 #include "core/fpu_ctrl.hpp"
 #include "core/front_stablizer.hpp"
 #include "core/hrtf.hpp"
 #include "core/hrtfstore.hpp"
+#include "core/mastering.hpp"
 #include "core/mixer/defs.hpp"
 #include "core/mixer/hrtfdefs.hpp"
 #include "core/mixer.hpp"
@@ -138,14 +137,15 @@ using namespace std::string_view_literals;
 
 [[nodiscard]]
 auto InitConeScale() noexcept -> float
-{
+try {
     auto ret = 1.0f;
-    if(auto const optval = al::getenv("__ALSOFT_HALF_ANGLE_CONES"))
-    {
-        if(al::ci_equal(*optval, "true"sv) or strtol(optval->c_str(), nullptr, 0) == 1)
-            ret *= 0.5f;
-    }
+    if(auto const optval = al::getenv("__ALSOFT_HALF_ANGLE_CONES");
+        optval and (al::ci_equal(*optval, "true"sv) or std::stoi(*optval) == 1))
+        ret *= 0.5f;
     return ret;
+}
+catch(...) {
+    return 1.0f;
 }
 /* Cone scalar */
 auto const ConeScale = InitConeScale();
@@ -885,7 +885,7 @@ namespace rotator {
     auto W(ssize_t const l, ssize_t const m, ssize_t const n, std::size_t const last_base,
         AmbiRotateMatrix const &R) noexcept -> float
     {
-        Expects(m != 0);
+        assert_check(m != 0);
         if(m > 0)
         {
             auto const p0 = P( 1, l,  m+1, n, last_base, R);
@@ -2288,7 +2288,7 @@ void ProcessContexts(DeviceBase const *const device, unsigned const SamplesToDo)
                 auto split_point = std::partition_copy(auxslots.rbegin(), auxslots.rend(),
                     sorted_slots.begin(), sorted_slots.rbegin(), has_target).first;
                 /* There must be at least one slot without a slot target. */
-                Ensures(split_point != sorted_slots.end());
+                assert_check(split_point != sorted_slots.end());
 
                 /* Starting from the back of the sorted list, continue
                  * partitioning the front of the list given each target until

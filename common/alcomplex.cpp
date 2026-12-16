@@ -5,11 +5,11 @@
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
-import bit;
 import gsl;
-import zudl;
-#include "gsl_macros.hpp"
+import opthelpers;
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -22,6 +22,7 @@ import zudl;
 
 #include "bit.hpp"
 #include "gsl/gsl"
+#include "opthelpers.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -59,7 +60,7 @@ struct BitReverser : std::array<u16x2, BitReverseCounter(N)> {
                 ++iter;
             }
         }
-        Ensures(iter == this->end());
+        assert_check(iter == this->end());
     }
 };
 
@@ -152,7 +153,7 @@ void complex_fft(std::span<std::complex<double>> const buffer, double const sign
     }
     else
     {
-        Expects(log2_size < 32);
+        assert_check(log2_size < 32);
 
         for(auto const idx : std::views::iota(1_uz, fftsize-1))
         {

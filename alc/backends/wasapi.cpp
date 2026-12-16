@@ -70,6 +70,7 @@ DEFINE_PROPERTYKEY(PKEY_AudioEndpoint_GUID, 0x1da5d803, 0xd492, 0x4edd, 0x8c, 0x
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import alc.alconfig;
 import alc.events;
@@ -81,14 +82,9 @@ import core.converter;
 import core.devformat;
 import core.device;
 import core.logging;
-import format;
 import gsl;
-import inout_ptr;
-import numeric;
 import opthelpers;
 import ringbuffer;
-import zudl;
-#include "gsl_macros.hpp"
 #include "opthelper_macros.hpp"
 
 #else
@@ -109,6 +105,7 @@ import zudl;
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -128,6 +125,7 @@ import zudl;
 #include "numeric.hpp"
 #include "opthelpers.hpp"
 #include "ringbuffer.hpp"
+#include "zstring_view.hpp"
 #include "zudl.hpp"
 #endif
 
@@ -149,7 +147,7 @@ using std::chrono::nanoseconds;
 using std::chrono::milliseconds;
 using std::chrono::seconds;
 
-using ReferenceTime = std::chrono::duration<REFERENCE_TIME,std::ratio<1,10'000'000>>;
+using ReferenceTime = std::chrono::duration<REFERENCE_TIME, std::ratio<1, 10'000'000>>;
 
 
 #define MONO SPEAKER_FRONT_CENTER
@@ -254,23 +252,21 @@ public:
     template<typename T> [[nodiscard]]
     auto value() const -> T
     {
-        if constexpr(std::is_same_v<T,unsigned>)
+        if constexpr(std::is_same_v<T, unsigned>)
         {
-            Expects(mProp.vt == VT_UI4 || mProp.vt == VT_UINT);
+            assert_check(mProp.vt == VT_UI4 || mProp.vt == VT_UINT);
             return mProp.uintVal;
         }
-        else if constexpr(std::is_same_v<T,std::wstring_view> || std::is_same_v<T,std::wstring>
-            || std::is_same_v<T,LPWSTR> || std::is_same_v<T,LPCWSTR>)
+        else if constexpr(std::is_same_v<T, std::wstring> || std::is_same_v<T, std::wstring_view>)
         {
-            Expects(mProp.vt == VT_LPWSTR);
+            assert_check(mProp.vt == VT_LPWSTR);
             return mProp.pwszVal;
         }
     }
 
-    void setBlob(const std::span<std::byte> data)
+    void setBlob(std::span<std::byte> const data)
     {
-        if constexpr(sizeof(std::size_t) > sizeof(ULONG))
-            Expects(data.size() <= std::numeric_limits<ULONG>::max());
+        assert_check(std::in_range<ULONG>(data.size()));
         clear();
         mProp.vt = VT_BLOB;
         mProp.blob.cbSize = gsl::narrow_cast<ULONG>(data.size());
@@ -285,6 +281,12 @@ struct DevMap {
     std::string endpoint_guid; // obtained from PKEY_AudioEndpoint_GUID , set to "Unknown device GUID" if absent.
     std::wstring devid;
 
+    template<std::convertible_to<std::string> T0, std::convertible_to<std::string> T1,
+        std::convertible_to<std::wstring> T2>
+    DevMap(T0&& t0, T1&& t1, T2&& t2)
+        : name{std::forward<T0>(t0)}, endpoint_guid{std::forward<T1>(t1)}
+        , devid{std::forward<T2>(t2)}
+    { }
     NOINLINE ~DevMap() = default;
 };
 
@@ -400,8 +402,8 @@ auto GetDeviceNameAndGuid(const DeviceHandle &device) -> NameGUIDPair
 #if !ALSOFT_UWP
 auto GetDeviceFormfactor(IMMDevice *device) -> EndpointFormFactor
 {
-    ComPtr<IPropertyStore> ps;
-    HRESULT hr{device->OpenPropertyStore(STGM_READ, al::out_ptr(ps))};
+    auto ps = ComPtr<IPropertyStore>{};
+    auto hr = device->OpenPropertyStore(STGM_READ, al::out_ptr(ps));
     if(FAILED(hr))
     {
         WARN("OpenPropertyStore failed: {:#x}", as_unsigned(hr));
@@ -542,32 +544,35 @@ struct DeviceEnumHelper final : private IMMNotificationClient {
     }
 #else
     /** ----------------------- IMMNotificationClient ------------ */
-    STDMETHODIMP OnDeviceStateChanged(LPCWSTR deviceId, DWORD newState) noexcept override
+    STDMETHODIMP OnDeviceStateChanged(LPCWSTR const deviceId, DWORD const newState) noexcept
+        override
     {
         TRACE("OnDeviceStateChanged({}, {:#x})", deviceId ? wstr_to_utf8(deviceId)
             : std::string{"<null>"}, newState);
 
+        auto const devid = deviceId ? al::wzstring_view{deviceId} : al::wzstring_view{};
         if(!(newState&DEVICE_STATE_ACTIVE))
-            return DeviceRemoved(deviceId);
-        return DeviceAdded(deviceId);
+            return DeviceRemoved(devid);
+        return DeviceAdded(devid);
     }
 
-    STDMETHODIMP OnDeviceAdded(LPCWSTR deviceId) noexcept override
+    STDMETHODIMP OnDeviceAdded(LPCWSTR const deviceId) noexcept override
     {
         TRACE("OnDeviceAdded({})", deviceId ? wstr_to_utf8(deviceId) : std::string{"<null>"});
-        return DeviceAdded(deviceId);
+        return DeviceAdded(deviceId ? al::wzstring_view{deviceId} : al::wzstring_view{});
     }
 
-    STDMETHODIMP OnDeviceRemoved(LPCWSTR deviceId) noexcept override
+    STDMETHODIMP OnDeviceRemoved(LPCWSTR const deviceId) noexcept override
     {
         TRACE("OnDeviceRemoved({})", deviceId ? wstr_to_utf8(deviceId) : std::string{"<null>"});
-        return DeviceRemoved(deviceId);
+        return DeviceRemoved(deviceId ? al::wzstring_view{deviceId} : al::wzstring_view{});
     }
 
     /* NOLINTNEXTLINE(clazy-function-args-by-ref) */
     STDMETHODIMP OnPropertyValueChanged(LPCWSTR /*pwstrDeviceId*/, const PROPERTYKEY /*key*/) noexcept override { return S_OK; }
 
-    STDMETHODIMP OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR defaultDeviceId) noexcept override
+    STDMETHODIMP OnDefaultDeviceChanged(EDataFlow const flow, ERole const role,
+        LPCWSTR const defaultDeviceId) noexcept override
     {
         TRACE("OnDefaultDeviceChanged({}, {}, {})", al::to_underlying(flow),
             al::to_underlying(role), defaultDeviceId ? wstr_to_utf8(defaultDeviceId)
@@ -620,9 +625,9 @@ struct DeviceEnumHelper final : private IMMNotificationClient {
         std::vector<DevMap>{}.swap(list);
 
 #if !ALSOFT_UWP
-        ComPtr<IMMDeviceCollection> coll;
-        HRESULT hr{mEnumerator->EnumAudioEndpoints(flowdir, DEVICE_STATE_ACTIVE,
-            al::out_ptr(coll))};
+        auto coll = ComPtr<IMMDeviceCollection>{};
+        auto hr = mEnumerator->EnumAudioEndpoints(flowdir, DEVICE_STATE_ACTIVE,
+            al::out_ptr(coll));
         if(FAILED(hr))
         {
             ERR("Failed to enumerate audio endpoints: {:#x}", as_unsigned(hr));
@@ -639,11 +644,12 @@ struct DeviceEnumHelper final : private IMMNotificationClient {
         if(SUCCEEDED(hr))
         {
             auto devid = unique_coptr<WCHAR>{};
-            if(auto const hr2 = device->GetId(al::out_ptr(devid)); SUCCEEDED(hr2))
+            auto const hr2 = device->GetId(al::out_ptr(devid));
+            if(SUCCEEDED(hr2))
                 defaultId = devid.get();
             else
                 ERR("Failed to get device id: {:#x}", as_unsigned(hr));
-            device = nullptr;
+            device.reset();
         }
 
         for(UINT i{0};i < count;++i)
@@ -653,11 +659,12 @@ struct DeviceEnumHelper final : private IMMNotificationClient {
                 continue;
 
             auto devid = unique_coptr<WCHAR>{};
-            if(auto const hr2 = device->GetId(al::out_ptr(devid)); SUCCEEDED(hr2))
+            auto const hr2 = device->GetId(al::out_ptr(devid));
+            if(SUCCEEDED(hr2))
                 std::ignore = AddDevice(device, devid.get(), list);
             else
                 ERR("Failed to get device id: {:#x}", as_unsigned(hr));
-            device = nullptr;
+            device.reset();
         }
 #else
         const auto deviceRole = Windows::Media::Devices::AudioDeviceRole::Default;
@@ -696,20 +703,21 @@ struct DeviceEnumHelper final : private IMMNotificationClient {
     }
 
 private:
-    static bool AddDevice(const DeviceHandle &device, const WCHAR *devid, std::vector<DevMap> &list)
+    [[nodiscard]] static
+    auto AddDevice(DeviceHandle const& device, std::wstring_view const devid,
+        std::vector<DevMap>& list) -> bool
     {
-        for(auto &entry : list)
-        {
-            if(entry.devid == devid)
-                return false;
-        }
+        /* Skip if we have this device ID already. */
+        if(auto const iter = std::ranges::find(list, devid, &DevMap::devid); iter != list.end())
+            return false;
 
         auto [name, guid] = GetDeviceNameAndGuid(device);
         auto count = 1;
         auto newname = name;
         while(checkName(list, newname))
             newname = al::format("{} #{}", name, ++count);
-        const auto &newentry = list.emplace_back(std::move(newname), std::move(guid), devid);
+        const auto &newentry = list.emplace_back(std::move(newname), std::move(guid),
+            al::assign_result{[devid] { return std::wstring{devid}; }});
 
         TRACE(R"(Got device "{}", "{}", "{}")", newentry.name, newentry.endpoint_guid,
             wstr_to_utf8(newentry.devid));
@@ -717,10 +725,10 @@ private:
     }
 
 #if !ALSOFT_UWP
-    auto DeviceAdded(LPCWSTR const deviceId) const noexcept -> HRESULT
+    auto DeviceAdded(al::wzstring_view const deviceId) const noexcept -> HRESULT
     {
         auto device = ComPtr<IMMDevice>{};
-        auto hr = mEnumerator->GetDevice(deviceId, al::out_ptr(device));
+        auto hr = mEnumerator->GetDevice(deviceId.c_str(), al::out_ptr(device));
         if(FAILED(hr))
         {
             ERR("Failed to get device: {:#x}", as_unsigned(hr));
@@ -767,7 +775,7 @@ private:
         return S_OK;
     }
 
-    static auto DeviceRemoved(LPCWSTR const deviceId) noexcept -> HRESULT
+    static auto DeviceRemoved(al::wzstring_view const deviceId) noexcept -> HRESULT
     {
         auto const devlock = DeviceListLock{gDeviceList};
         for(auto const flowdir : std::array{eRender, eCapture})
@@ -805,8 +813,7 @@ private:
     static inline std::condition_variable mMsgCond;
     static inline bool mQuit{false};
 
-    [[nodiscard]]
-    static bool quit()
+    [[nodiscard]] static auto quit() -> bool
     {
         auto lock = std::unique_lock{mMsgLock};
         mMsgCond.wait(lock, []{return mQuit;});
@@ -814,12 +821,22 @@ private:
     }
 
 public:
-    static void messageHandler(std::promise<HRESULT> *promise);
+    static auto set_quit() -> void
+    {
+        {
+            auto lock = std::unique_lock{mMsgLock};
+            mQuit = true;
+        }
+        mMsgCond.notify_all();
+    }
+
+    static void messageHandler(std::optional<std::promise<HRESULT>> promise);
 };
 
 /* Manages a DeviceEnumHelper on its own thread, to track available devices. */
-void DeviceEnumHelper::messageHandler(std::promise<HRESULT> *promise)
+void DeviceEnumHelper::messageHandler(std::optional<std::promise<HRESULT>> promise)
 {
+    assert_check(promise.has_value());
     TRACE("Starting watcher thread");
 
     const auto com = ComWrapper{COINIT_MULTITHREADED};
@@ -834,23 +851,26 @@ void DeviceEnumHelper::messageHandler(std::promise<HRESULT> *promise)
     try {
         auto devlock = DeviceListLock{gDeviceList};
 
-        auto hr = helper.emplace().init();
+        auto const hr = helper.emplace().init();
         promise->set_value(hr);
-        promise = nullptr;
+        promise.reset();
         if(FAILED(hr))
             return;
 
-        auto defaultId = helper->probeDevices(eRender, devlock.getPlaybackList());
-        if(!defaultId.empty()) devlock.setPlaybackDefaultId(defaultId);
+        if(auto const defaultId = helper->probeDevices(eRender, devlock.getPlaybackList());
+            not defaultId.empty())
+            devlock.setPlaybackDefaultId(defaultId);
 
-        defaultId = helper->probeDevices(eCapture, devlock.getCaptureList());
-        if(!defaultId.empty()) devlock.setCaptureDefaultId(defaultId);
+        if(auto const defaultId = helper->probeDevices(eCapture, devlock.getCaptureList());
+            not defaultId.empty())
+            devlock.setCaptureDefaultId(defaultId);
     }
-    catch(std::exception &e) {
+    catch(std::exception& e) {
         ERR("Exception probing devices: {}", e.what());
         if(promise)
             promise->set_value(E_FAIL);
     }
+    promise.reset();
 
     TRACE("Watcher thread started");
     gInitDone.store(true, std::memory_order_release);
@@ -859,6 +879,7 @@ void DeviceEnumHelper::messageHandler(std::promise<HRESULT> *promise)
     while(!quit()) {
         /* Do nothing. */
     }
+    TRACE("Watcher thread quit");
 }
 
 
@@ -950,9 +971,9 @@ struct DeviceHelper final : public IActivateAudioInterfaceCompletionHandler {
     auto activateAudioClient(_In_ DeviceHandle const &device, _In_ REFIID iid, void **ppv)
         -> HRESULT
     {
-        ComPtr<IActivateAudioInterfaceAsyncOperation> asyncOp;
-        HRESULT hr{ActivateAudioInterfaceAsync(device.Id().data(), iid, nullptr, this,
-            al::out_ptr(asyncOp))};
+        auto asyncOp = ComPtr<IActivateAudioInterfaceAsyncOperation>{};
+        auto hr = ActivateAudioInterfaceAsync(device.Id().data(), iid, nullptr, this,
+            al::out_ptr(asyncOp));
         if(FAILED(hr))
             return hr;
 
@@ -960,15 +981,15 @@ struct DeviceHelper final : public IActivateAudioInterfaceCompletionHandler {
          * can take an indefinite amount of time since it can require user
          * input.
          */
-        DWORD res{WaitForSingleObjectEx(mActiveClientEvent, INFINITE, FALSE)};
-        if(res != WAIT_OBJECT_0)
+        if(auto const res = WaitForSingleObjectEx(mActiveClientEvent, INFINITE, FALSE);
+            res != WAIT_OBJECT_0)
         {
             ERR("WaitForSingleObjectEx error: {:#x}", res);
             return E_FAIL;
         }
 
-        HRESULT hrActivateRes{E_FAIL};
-        ComPtr<IUnknown> punkAudioIface;
+        auto hrActivateRes = E_FAIL;
+        auto punkAudioIface = ComPtr<IUnknown>{};
         hr = asyncOp->GetActivateResult(&hrActivateRes, al::out_ptr(punkAudioIface));
         if(SUCCEEDED(hr)) hr = hrActivateRes;
         if(FAILED(hr)) return hr;
@@ -1282,7 +1303,7 @@ FORCE_ALIGN void WasapiPlayback::mixerProc(PlainDevice const &audio)
     const auto buffer_len = mOutBufferSize;
     auto *resbufferptr = LPCVOID{};
 
-    Expects(buffer_len > 0);
+    assert_check(buffer_len > 0);
 
 #ifdef AVRTAPI
     /* TODO: "Audio" or "Pro Audio"? The suggestion is to use "Pro Audio" for
@@ -3050,8 +3071,10 @@ auto WasapiBackendFactory::init() -> bool
         std::promise<HRESULT> promise;
         auto future = promise.get_future();
 
-        std::thread{&DeviceEnumHelper::messageHandler, &promise}.detach();
+        std::thread{&DeviceEnumHelper::messageHandler, std::move(promise)}.detach();
         InitResult = future.get();
+        if(FAILED(InitResult))
+            DeviceEnumHelper::set_quit();
     }
     catch(...) {
     }

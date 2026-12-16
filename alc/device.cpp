@@ -7,10 +7,9 @@
 
 #include <csignal>
 
-#include "core/mastering.h"
-
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 import openal;
 
 import al.iface;
@@ -19,10 +18,9 @@ import backends.base;
 import core.devformat;
 import core.hrtf;
 import core.logging;
+import core.mastering;
 import gsl;
 import intrusive_ptr;
-import numeric;
-import zudl;
 
 #else
 
@@ -40,6 +38,7 @@ import zudl;
 #include "core/devformat.hpp"
 #include "core/hrtf.hpp"
 #include "core/logging.h"
+#include "core/mastering.hpp"
 #include "gsl/gsl"
 #include "intrusive_ptr.hpp"
 #include "numeric.hpp"

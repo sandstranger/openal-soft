@@ -704,15 +704,6 @@ if(HAVE_CPUID_H)
             return __get_cpuid(0, &eax, &ebx, &ecx, &edx);
         }" HAVE_GCC_GET_CPUID)
 endif()
-if(HAVE_INTRIN_H)
-    check_c_source_compiles("#include <intrin.h>
-        int main()
-        {
-            int regs[4];
-            __cpuid(regs, 0);
-            return regs[0];
-        }" HAVE_CPUID_INTRINSIC)
-endif()
 
 check_symbol_exists(proc_pidpath     libproc.h HAVE_PROC_PIDPATH)
 
@@ -768,7 +759,6 @@ set(COMMON_HDRS
     common/filesystem.h
     common/flexarray.hpp
     common/ghc_filesystem.h
-    common/gsl_macros.hpp
     common/inout_ptr.hpp
     common/instance_of.hpp
     common/intrusive_ptr.hpp
@@ -825,6 +815,7 @@ if(HAVE_CXXMODULES)
         common/phase_shifter.cppm
         common/ringbuffer.cppm
         common/spanstream.cppm
+        common/stdext.cppm
         common/vecmat.cppm
         common/vector.cppm
         common/zstring_view.cppm
@@ -878,14 +869,14 @@ set(CORE_HDRS
     core/async_event.hpp
     core/bformatdec.hpp
     core/bs2b.hpp
-    core/bsinc_defs.h
+    core/bsinc_defs.hpp
     core/bsinc_tables.hpp
     core/bufferline.h
     core/buffer_storage.h
     core/context.h
     core/converter.hpp
     core/cpu_caps.hpp
-    core/cubic_defs.h
+    core/cubic_defs.hpp
     core/cubic_tables.hpp
     core/decoderbase.hpp
     core/devformat.hpp
@@ -894,7 +885,7 @@ set(CORE_HDRS
     core/effectslot.h
     core/encoderbase.hpp
     core/filters/biquad.hpp
-    core/filters/nfc.h
+    core/filters/nfc.hpp
     core/filters/splitter.hpp
     core/fmt_traits.hpp
     core/fpu_ctrl.hpp
@@ -902,7 +893,7 @@ set(CORE_HDRS
     core/hrtf.hpp
     core/hrtf_loader.hpp
     core/hrtf_resource.hpp
-    core/mastering.h
+    core/mastering.hpp
     core/mixer.hpp
     core/mixparams.hpp
     core/resampler_limits.hpp
@@ -920,11 +911,13 @@ if(HAVE_CXXMODULES)
         core/async_event.cppm
         core/bformatdec.cppm
         core/bs2b.cppm
+        core/bsinc_defs.cppm
         core/bsinc_tables.cppm
         core/buffer_storage.cppm
         core/context.cppm
         core/converter.cppm
         core/cpu_caps.cppm
+        core/cubic_defs.cppm
         core/cubic_tables.cppm
         core/devformat.cppm
         core/device.cppm
@@ -932,6 +925,7 @@ if(HAVE_CXXMODULES)
         core/effectslot.cppm
         core/except.cppm
         core/filters/biquad.cppm
+        core/filters/nfc.cppm
         core/filters/splitter.cppm
         core/fmt_traits.cppm
         core/fpu_ctrl.cppm
@@ -940,6 +934,7 @@ if(HAVE_CXXMODULES)
         core/hrtf.cppm
         core/hrtfstore.cppm
         core/logging.cppm
+        core/mastering.cppm
         core/mixer.cppm
         core/mixparams.cppm
         core/storage_formats.cppm

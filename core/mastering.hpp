@@ -1,5 +1,5 @@
-#ifndef CORE_MASTERING_H
-#define CORE_MASTERING_H
+#ifndef CORE_MASTERING_HPP
+#define CORE_MASTERING_HPP
 
 #include <array>
 #include <cstdint>
@@ -63,23 +63,13 @@ class Compressor {
 
     void gainCompressor(unsigned SamplesToDo);
 
-    struct PrivateToken { };
+    struct PrivateToken { explicit PrivateToken() = default; };
 public:
     enum class Flags {
         AutoKnee, AutoAttack, AutoRelease, AutoPostGain, AutoDeclip,
         MaxValue = AutoDeclip
     };
     using FlagBits = al::bitset<Flags>;
-
-    Compressor() = delete;
-    explicit Compressor(PrivateToken);
-    ~Compressor();
-
-    Compressor(const Compressor&) = delete;
-    auto operator=(const Compressor&) -> Compressor& = delete;
-
-    void process(unsigned SamplesToDo, std::span<FloatBufferLine> InOut) noexcept NONBLOCKING;
-    [[nodiscard]] auto getLookAhead() const noexcept -> unsigned { return mLookAhead; }
 
     /** Parameters for initializing the compressor. */
     struct Params {
@@ -112,8 +102,18 @@ public:
             */
     };
 
+    Compressor() = delete;
+    explicit Compressor(PrivateToken, Params const& params);
+    ~Compressor();
+
+    Compressor(const Compressor&) = delete;
+    auto operator=(const Compressor&) -> Compressor& = delete;
+
+    void process(unsigned SamplesToDo, std::span<FloatBufferLine> InOut) noexcept NONBLOCKING;
+    [[nodiscard]] auto getLookAhead() const noexcept -> unsigned { return mLookAhead; }
+
     static auto Create(Params const& params) -> std::unique_ptr<Compressor>;
 };
 using CompressorPtr = std::unique_ptr<Compressor>;
 
-#endif /* CORE_MASTERING_H */
+#endif /* CORE_MASTERING_HPP */

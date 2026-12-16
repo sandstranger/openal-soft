@@ -3,11 +3,11 @@
 
 #include "core/hrtf_loader.hpp"
 #include "core/hrtf_resource.hpp"
-#include "opthelper_macros.hpp"
 #include "polyphase_resampler.h"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import alstring;
 import core.ambi_utils;
@@ -17,15 +17,10 @@ import core.hrtf;
 import core.hrtfstore;
 import core.logging;
 import core.mixer.hrtfdefs;
-import filesystem;
 import flexarray;
-import format;
 import gsl;
-import numeric;
 import opthelpers;
-import spanstream;
-import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -472,7 +467,7 @@ try {
     });
     auto hrtf = LoadHrtf(*stream);
     stream.reset();
-    Expects(hrtf != nullptr);
+    assert_check(hrtf != nullptr);
 
     if(hrtf->mSampleRate != devrate)
     {

@@ -1,17 +1,19 @@
 
 #include "config.h"
+#include "opthelpers.hpp"
 
-#include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import core.allpass_conv;
 import core.allpass_iir;
 import core.tsmefilter;
+import opthelpers;
 import pffft;
 import phase_shifter;
-import zudl;
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -21,6 +23,7 @@ import zudl;
 #include "core/allpass_conv.hpp"
 #include "core/allpass_iir.hpp"
 #include "core/tsmefilter.hpp"
+#include "opthelpers.hpp"
 #include "pffft.hpp"
 #include "phase_shifter.hpp"
 #include "zudl.hpp"

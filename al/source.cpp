@@ -40,6 +40,7 @@ import eax.validator;
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 import openal;
 
 import al.iface;
@@ -53,13 +54,9 @@ import core.logging;
 import core.mixer.defs;
 import core.storage_formats;
 import core.voice;
-import format;
 import gsl;
 import intrusive_ptr;
-import numeric;
 import opthelpers;
-import zudl;
-#include "gsl_macros.hpp"
 #include "opthelper_macros.hpp"
 
 #else
@@ -414,7 +411,7 @@ auto GetSourceSecOffset(al::Source& Source, al::Context const& context)
             return iter->mBuffer.get();
         return nullptr;
     });
-    Ensures(BufferFmt != nullptr);
+    assert_check(BufferFmt != nullptr);
 
     std::ignore = std::ranges::find_if(Source.mQueue,
         [Current,&readPos](al::BufferQueueItem const &item)
@@ -463,7 +460,7 @@ auto GetSourceOffset(al::Source& Source, SourceProp const name, al::Context& con
             return iter->mBuffer.get();
         return nullptr;
     });
-    Ensures(BufferFmt != nullptr);
+    assert_check(BufferFmt != nullptr);
 
     std::ignore = std::ranges::find_if(Source.mQueue,
         [Current,&readPos](al::BufferQueueItem const &item)
@@ -2700,7 +2697,7 @@ void StartSources(al::Context& context,
             break;
 
         default:
-            Expects(voice == nullptr);
+            assert_check(voice == nullptr);
             cur->mOldVoice = nullptr;
 #if ALSOFT_EAX
             if(context.hasEax())
@@ -2721,7 +2718,7 @@ void StartSources(al::Context& context,
                 break;
             }
         }
-        Ensures(voice != nullptr);
+        assert_check(voice != nullptr);
 
         voice->mPosition.store(0, std::memory_order_relaxed);
         voice->mPositionFrac.store(0, std::memory_order_relaxed);
@@ -5185,7 +5182,8 @@ void al::Source::eax_set(const EaxCall& call)
 void al::Source::eax_get_active_fx_slot_id(EaxCall const& call,
     std::span<AL_GUID const> const srcids)
 {
-    Expects(srcids.size()==EAX40_MAX_ACTIVE_FXSLOTS || srcids.size()==EAX50_MAX_ACTIVE_FXSLOTS);
+    assert_check(srcids.size() == EAX40_MAX_ACTIVE_FXSLOTS
+        or srcids.size() == EAX50_MAX_ACTIVE_FXSLOTS);
     const auto dst_ids = call.as_span<AL_GUID>(srcids.size());
     std::uninitialized_copy_n(srcids.begin(), dst_ids.size(), dst_ids.begin());
 }

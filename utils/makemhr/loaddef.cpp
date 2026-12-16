@@ -39,7 +39,8 @@ import bit;
 import filesystem;
 import fmtlib;
 import gsl;
-#include "gsl_macros.hpp"
+import opthelpers;
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -67,6 +68,7 @@ import gsl;
 #include "fmt/base.h"
 #include "fmt/ostream.h"
 #include "gsl/gsl"
+#include "opthelpers.hpp"
 #endif
 
 namespace {
@@ -189,7 +191,7 @@ void TrSetup(const std::span<const char> startbytes, const std::string_view file
 
     if(!startbytes.empty())
     {
-        Expects(startbytes.size() <= tr->mRing.size());
+        assert_check(startbytes.size() <= tr->mRing.size());
         std::ranges::copy(startbytes, tr->mRing.begin());
         tr->mIn += std::ssize(startbytes);
     }
@@ -400,7 +402,7 @@ auto TrReadInt(TokenReaderT *tr, const int loBound, const int hiBound, int *valu
                 return false;
             }
             temp[len] = '\0';
-            *value = static_cast<int>(strtol(temp.data(), nullptr, 10));
+            *value = static_cast<int>(std::strtol(temp.data(), nullptr, 10));
             if(*value < loBound || *value > hiBound)
             {
                 TrErrorAt(tr, tr->mLine, col, "Expected a value from {} to {}.", loBound, hiBound);
@@ -495,7 +497,7 @@ auto TrReadFloat(TokenReaderT *tr, const double loBound, const double hiBound, d
                     return false;
                 }
                 temp[len] = '\0';
-                *value = strtod(temp.data(), nullptr);
+                *value = std::strtod(temp.data(), nullptr);
                 if(*value < loBound || *value > hiBound)
                 {
                     TrErrorAt(tr, tr->mLine, col, "Expected a value from {:f} to {:f}.", loBound,

@@ -15,6 +15,7 @@
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
 import core.ambi_utils;
 import core.buffer_storage;
@@ -30,12 +31,11 @@ import core.storage_formats;
 import core.uhjfilter;
 import gsl;
 import intrusive_ptr;
-import numeric;
+import opthelpers;
 import pffft;
 import vecmat;
 import vector;
-import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -69,6 +69,7 @@ import zudl;
 #include "gsl/gsl"
 #include "intrusive_ptr.hpp"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #include "pffft.hpp"
 #include "vecmat.hpp"
 #include "vector.hpp"
@@ -113,12 +114,12 @@ namespace {
  */
 
 
-template<typename T>
-inline void LoadSampleArray(const std::span<float> dstSamples,
-    const std::span<const T> srcData, const size_t channel, const size_t srcstep) noexcept
+template<typename T> inline
+void LoadSampleArray(const std::span<float> dstSamples, const std::span<const T> srcData,
+    const size_t channel, const size_t srcstep) noexcept
 {
     using TypeTraits = SampleInfo<T>;
-    Expects(channel < srcstep);
+    assert_check(channel < srcstep);
 
     auto ssrc = srcData.begin();
     std::advance(ssrc, channel);

@@ -1,19 +1,17 @@
 
 #include "config.h"
 
-#include "opthelper_macros.hpp"
-
 /* HACK: MSVC 19.52.37029.0 seems to have an internal compiler error after some
  * updates to the common.std module, while MSVC 19.44.35219.0 is fine. Avoid
  * using these modules here for the potentially affected versions.
  */
 #if HAVE_CXXMODULES && !(defined(_MSC_VER) && _MSC_VER > 1944 && _MSC_VER <= 1952)
 import common.std;
+import common.stdext;
 
 import core.filters.splitter;
-import gsl;
-import numeric;
-#include "gsl_macros.hpp"
+import opthelpers;
+#include "opthelper_macros.hpp"
 
 #else
 
@@ -23,8 +21,8 @@ import numeric;
 #include <numbers>
 
 #include "core/filters/splitter.hpp"
-#include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #endif
 
 
@@ -50,7 +48,7 @@ void BandSplitter::process(std::span<float const> const input, std::span<float> 
     auto lp_z2 = mLpZ2;
     auto ap_z1 = mApZ1;
 
-    Expects(lpout.size() >= input.size());
+    assert_check(lpout.size() >= input.size());
     auto lpiter = lpout.begin();
     std::ranges::transform(input, hpout.begin(),
         [ap_coeff,lp_coeff,&lp_z1,&lp_z2,&ap_z1,&lpiter](float const in) noexcept -> float

@@ -27,8 +27,6 @@
 #endif
 
 #include "alc/effects/base.h"
-#include "core/filters/nfc.h"
-#include "core/mastering.h"
 #include "core/voice_change.h"
 #include "funcalias_macros.hpp"
 #include "inprogext.h"
@@ -46,6 +44,7 @@
 #include "alc/device.h"
 #endif
 import common.std;
+import common.stdext;
 import openal;
 
 import al.iface;
@@ -66,27 +65,24 @@ import core.cpu_caps;
 import core.devformat;
 import core.effectslot;
 import core.except;
+import core.filters.nfc;
 import core.fpu_ctrl;
 import core.front_stablizer;
 import core.helpers;
 import core.hrtf;
 import core.logging;
+import core.mastering;
 import core.mixer.hrtfdefs;
 import core.mixparams;
 import core.tsmefilter;
 import core.uhjfilter;
 import core.voice;
-import envutils;
 import flexarray;
 import fmtlib;
-import format;
 import gsl;
 import intrusive_ptr;
-import numeric;
 import opthelpers;
-import zstring_view;
-import zudl;
-#include "gsl_macros.hpp"
+#include "opthelper_macros.hpp"
 
 #if ALSOFT_EAX
 import eax.effect;
@@ -152,11 +148,13 @@ import eax.effect;
 #include "core/devformat.hpp"
 #include "core/effectslot.h"
 #include "core/except.hpp"
+#include "core/filters/nfc.hpp"
 #include "core/fpu_ctrl.hpp"
 #include "core/front_stablizer.hpp"
 #include "core/helpers.hpp"
 #include "core/hrtf.hpp"
 #include "core/logging.h"
+#include "core/mastering.hpp"
 #include "core/mixer/hrtfdefs.hpp"
 #include "core/mixparams.hpp"
 #include "core/tsmefilter.hpp"
@@ -287,14 +285,19 @@ constinit auto BackendList = std::to_array<BackendInfo>({
 });
 
 
+/* The default name string is the enumerated basic device names (currently only
+ * one), with two null chars at the end (one explicit, the second implied by
+ * the string literal). The returned string view doesn't count either in its
+ * length.
+ */
+[[nodiscard]] constexpr
+auto GetDefaultName() noexcept { return al::zstring_view{"OpenAL Soft\0"}; }
 [[nodiscard]] constexpr auto GetNoErrorString() noexcept { return "No Error"_zsv; }
 [[nodiscard]] constexpr auto GetInvalidDeviceString() noexcept { return "Invalid Device"_zsv; }
 [[nodiscard]] constexpr auto GetInvalidContextString() noexcept { return "Invalid Context"_zsv; }
 [[nodiscard]] constexpr auto GetInvalidEnumString() noexcept { return "Invalid Enum"_zsv; }
 [[nodiscard]] constexpr auto GetInvalidValueString() noexcept { return "Invalid Value"_zsv; }
 [[nodiscard]] constexpr auto GetOutOfMemoryString() noexcept { return "Out of Memory"_zsv; }
-
-[[nodiscard]] constexpr auto GetDefaultName() noexcept { return "OpenAL Soft\0"; }
 
 #ifdef _WIN32
 [[nodiscard]] constexpr auto GetDevicePrefix() noexcept { return "OpenAL Soft on "sv; }
@@ -534,20 +537,23 @@ void alc_initconfig()
 
     {
         auto compatflags = CompatFlagBitset{};
-        static constexpr auto checkflag = [](gsl::czstring const envname,
+        static constexpr auto checkflag = [](al::zstring_view const envname,
             std::string_view const optname) -> bool
         {
-            if(auto const optval = al::getenv(envname))
-            {
-                return al::ci_equal(*optval, "true"sv)
-                    or strtol(optval->c_str(), nullptr, 0) == 1;
+            try {
+                if(auto const optval = al::getenv(envname))
+                    return al::ci_equal(*optval, "true"sv) or std::stoi(*optval) == 1;
+            }
+            catch(std::exception& e) {
+                ERR("Exception checking {} flag: {}", optname, e.what());
             }
             return ConfigValueBool({}, "game_compat", optname).value_or(false);
         };
-        sBufferSubDataCompat = checkflag("__ALSOFT_ENABLE_SUB_DATA_EXT", "enable-sub-data-ext"sv);
-        compatflags.set(CompatFlags::ReverseX, checkflag("__ALSOFT_REVERSE_X", "reverse-x"sv));
-        compatflags.set(CompatFlags::ReverseY, checkflag("__ALSOFT_REVERSE_Y", "reverse-y"sv));
-        compatflags.set(CompatFlags::ReverseZ, checkflag("__ALSOFT_REVERSE_Z", "reverse-z"sv));
+        sBufferSubDataCompat = checkflag("__ALSOFT_ENABLE_SUB_DATA_EXT"_zsv,
+            "enable-sub-data-ext"sv);
+        compatflags.set(CompatFlags::ReverseX, checkflag("__ALSOFT_REVERSE_X"_zsv, "reverse-x"sv));
+        compatflags.set(CompatFlags::ReverseY, checkflag("__ALSOFT_REVERSE_Y"_zsv, "reverse-y"sv));
+        compatflags.set(CompatFlags::ReverseZ, checkflag("__ALSOFT_REVERSE_Z"_zsv, "reverse-z"sv));
 
         aluInit(compatflags, ConfigValueF32({}, "game_compat"sv, "nfc-scale"sv).value_or(1.0f));
     }
@@ -600,8 +606,7 @@ void alc_initconfig()
     }
 
     if(auto traperr = al::getenv("ALSOFT_TRAP_ERROR"); traperr
-        and (al::ci_equal(*traperr, "true"sv)
-            or std::strtol(traperr->c_str(), nullptr, 0) == 1))
+        and (al::ci_equal(*traperr, "true"sv) or std::strtol(traperr->c_str(), nullptr, 0) == 1))
     {
         TrapALError  = true;
         al::Device::sTrapALCError = true;
@@ -611,14 +616,14 @@ void alc_initconfig()
         traperr = al::getenv("ALSOFT_TRAP_AL_ERROR");
         if(traperr)
             TrapALError = al::ci_equal(*traperr, "true"sv)
-                or strtol(traperr->c_str(), nullptr, 0) == 1;
+                or std::strtol(traperr->c_str(), nullptr, 0) == 1;
         else
             TrapALError = ConfigValueBool({}, {}, "trap-al-error"sv).value_or(false);
 
         traperr = al::getenv("ALSOFT_TRAP_ALC_ERROR");
         if(traperr)
             al::Device::sTrapALCError = al::ci_equal(*traperr, "true"sv)
-                or strtol(traperr->c_str(), nullptr, 0) == 1;
+                or std::strtol(traperr->c_str(), nullptr, 0) == 1;
         else
             al::Device::sTrapALCError = ConfigValueBool({}, {}, "trap-alc-error"sv)
                 .value_or(false);
@@ -770,7 +775,7 @@ void alc_initconfig()
         if(auto optval = al::getenv("ALSOFT_EAX_TRACE_COMMITS"))
         {
             EaxTraceCommits = al::ci_equal(*optval, "true"sv)
-                or strtol(optval->c_str(), nullptr, 0) == 1;
+                or std::strtol(optval->c_str(), nullptr, 0) == 1;
         }
         else
             EaxTraceCommits = ConfigValueBool({}, "eax"sv, "trace-commits"sv).value_or(false);
@@ -2139,7 +2144,7 @@ try {
     case ALC_OUT_OF_MEMORY: return GetOutOfMemoryString().c_str();
 
     case ALC_DEVICE_SPECIFIER:
-        return GetDefaultName();
+        return GetDefaultName().c_str();
 
     case ALC_ALL_DEVICES_SPECIFIER:
         if(!Device)
@@ -2155,7 +2160,7 @@ try {
                 return nullptr;
             }
             if(dev->Type == DeviceType::Loopback)
-                return GetDefaultName();
+                return GetDefaultName().c_str();
 
             auto statelock = std::lock_guard{dev->StateLock};
             return dev->mDeviceName.c_str();
@@ -2181,7 +2186,7 @@ try {
 
     /* Default devices are always first in the list */
     case ALC_DEFAULT_DEVICE_SPECIFIER:
-        return GetDefaultName();
+        return GetDefaultName().c_str();
 
     case ALC_DEFAULT_ALL_DEVICES_SPECIFIER:
         if(alcAllDevicesList.empty())
@@ -2246,7 +2251,7 @@ auto GetClockLatency(DeviceBase const *const device, BackendBase *const backend)
 auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint> const values)
     -> std::size_t
 {
-    Expects(!values.empty());
+    assert_check(!values.empty());
 
     if(!device)
     {
@@ -2314,7 +2319,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
                 values[i++] = ALC_CONNECTED;
                 values[i++] = device->Connected.load(std::memory_order_relaxed);
                 values[i++] = 0;
-                Ensures(i == MaxCaptureAttributes);
+                assert_check(i == MaxCaptureAttributes);
                 return i;
             }
             device->setError(ALC_INVALID_VALUE);
@@ -2426,7 +2431,7 @@ auto GetIntegerv(al::Device *const device, ALCenum const param, std::span<ALCint
             values[i++] = gsl::narrow_cast<ALCint>(device->AuxiliaryEffectSlotMax);
 
             values[i++] = 0;
-            Ensures(i == NumAttrsForDevice());
+            assert_check(i == NumAttrsForDevice());
             return i;
         }
         device->setError(ALC_INVALID_VALUE);
@@ -2706,7 +2711,7 @@ try {
             valuespan[i++] = dev->AuxiliaryEffectSlotMax;
 
             valuespan[i++] = 0;
-            Ensures(i == NumAttrsForDevice());
+            assert_check(i == NumAttrsForDevice());
         }
         break;
 

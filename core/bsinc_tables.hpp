@@ -5,15 +5,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <numeric>
 #include <ranges>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
-#include "bsinc_defs.h"
+#include "core/bsinc_defs.hpp"
+#include "core/resampler_limits.hpp"
 #include "cemath.hpp"
 #include "gsl/gsl"
-#include "resampler_limits.hpp"
+#include "opthelpers.hpp"
 #include "zudl.hpp"
 
 
@@ -347,11 +349,8 @@ struct BSincFilterArray {
                 idx += count;
             }
         }
-        Ensures(idx == hdr.total_size);
+        assert_check(idx == hdr.total_size);
     }
-
-    [[nodiscard]] static constexpr auto getHeader() noexcept -> BSincHeader const& { return hdr; }
-    [[nodiscard]] constexpr auto getTable() const noexcept { return std::span{mTable}; }
 };
 
 inline auto const bsinc12_filter = BSincFilterArray<bsinc12_hdr>{};
@@ -366,19 +365,17 @@ struct BSincTable {
     std::span<float const> Tab;
 };
 
-template<typename T>
-constexpr auto GenerateBSincTable(T const& filter) noexcept -> BSincTable
+template<BSincHeader const& hdr> [[nodiscard]] constexpr
+auto GenerateBSincTable(BSincFilterArray<hdr> const& filter) noexcept -> BSincTable
 {
     auto ret = BSincTable{};
-    const BSincHeader &hdr = filter.getHeader();
     ret.scaleBase = gsl::narrow_cast<float>(hdr.scaleBase);
     ret.scaleRange = gsl::narrow_cast<float>(1.0 / (1.0 - hdr.scaleBase));
-    for(const auto i : std::views::iota(0_uz, BSincScaleCount))
-        ret.m[i] = (hdr.m[i]+3u) & ~3u;
-    ret.filterOffset[0] = 0;
-    for(const auto i : std::views::iota(1_uz, BSincScaleCount))
-        ret.filterOffset[i] = ret.filterOffset[i-1] + ret.m[i-1]*4u*BSincPhaseCount;
-    ret.Tab = filter.getTable();
+    std::ranges::transform(hdr.m, ret.m.begin(),
+        [](std::uint32_t const m) { return (m+3u) & ~3u; });
+    std::transform_exclusive_scan(ret.m.begin(), ret.m.end(), ret.filterOffset.begin(), 0u,
+        std::plus{}, [](std::uint32_t const m) { return m*4u*BSincPhaseCount; });
+    ret.Tab = filter.mTable;
     return ret;
 }
 

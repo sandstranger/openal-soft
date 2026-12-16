@@ -1,20 +1,19 @@
 #include "config.h"
 
-#include "core/bsinc_defs.h"
 #include "core/bufferline.h"
-#include "core/cubic_defs.h"
 #include "core/resampler_limits.hpp"
 #include "opthelper_macros.hpp"
 
 #if HAVE_CXXMODULES
 import common.std;
+import common.stdext;
 
+import core.bsinc_defs;
+import core.cubic_defs;
 import core.mixer.defs;
 import core.mixer.hrtfbase;
 import core.mixer.hrtfdefs;
 import gsl;
-import numeric;
-import zudl;
 
 #else
 
@@ -26,6 +25,8 @@ import zudl;
 #include <span>
 #include <variant>
 
+#include "core/bsinc_defs.hpp"
+#include "core/cubic_defs.hpp"
 #include "core/mixer/defs.hpp"
 #include "core/mixer/hrtfbase.hpp"
 #include "core/mixer/hrtfdefs.hpp"

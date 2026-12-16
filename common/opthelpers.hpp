@@ -5,6 +5,10 @@
 #include <functional>
 #include <limits>
 #include <type_traits>
+#if defined(_WIN32)
+#include <crtdbg.h>
+#include <intrin.h>
+#endif
 
 #include "opthelper_macros.hpp"
 
@@ -59,5 +63,57 @@ struct assign_result {
 };
 
 } // namespace al
+
+namespace al::detail {
+#if defined(_WIN32)
+    using char_t = wchar_t;
+#else
+    using char_t = char;
+#endif
+
+    [[noreturn]] inline
+    auto assert_failure(char_t const* fname [[maybe_unused]], int const linenum [[maybe_unused]],
+        char const*const funcname [[maybe_unused]],
+        char_t const*const condition [[maybe_unused]]) noexcept -> void
+    {
+        /* Touching internals to report assertion failures for libstdc++,
+         * libc++, and MS STL, without relying on assert() that's compiled away
+         * with NDEBUG.
+         */
+#if defined(_WIN32)
+#if defined(_DEBUG)
+        if(_CrtDbgReportW(_CRT_ASSERT, fname, linenum, nullptr, L"%s: Assertion '%ls' failed",
+            funcname, condition) == 1)
+            __debugbreak();
+#endif
+        __fastfail(5/*FAST_FAIL_INVALID_ARG*/);
+
+#elif defined(__GLIBCXX__)
+
+#if defined(_GLIBCXX_VERBOSE_ASSERT)
+        std::__glibcxx_assert_fail(fname, linenum, funcname, condition);
+#else
+        __builtin_abort();
+#endif
+
+#elif defined(_LIBCPP_VERSION)
+
+#if defined(_LIBCPP_ASSERTION_SEMANTIC)                                       \
+    && (_LIBCPP_ASSERTION_SEMANTIC == _LIBCPP_ASSERTION_SEMANTIC_IGNORE       \
+        || _LIBCPP_ASSERTION_SEMANTIC == _LIBCPP_ASSERTION_SEMANTIC_QUICK_ENFORCE)
+        __builtin_trap();
+
+#else
+
+        _LIBCPP_VERBOSE_ABORT("%s:%d: %s: Assertion '%s' failed\n", fname, linenum, funcname,
+            condition);
+#endif
+
+#else
+
+        std::abort();
+#endif
+    }
+}
 
 #endif /* OPTHELPERS_HPP */

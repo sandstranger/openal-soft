@@ -221,6 +221,8 @@ struct DeviceBase {
     alignas(16) std::array<float, MixerLineSize+MaxResamplerPadding> mResampleData{};
 
     alignas(16) std::array<float, BufferLineSize> FilteredData{};
+    /* A voice's filtered samples per target while its filters run side by side (DualBiquadInterpLanes). */
+    alignas(16) std::array<std::array<float, BufferLineSize>, 4> FilteredLaneData{};
     alignas(16) std::array<float, BufferLineSize+HrtfHistoryLength> ExtraSampleData{};
 
     /* Persistent storage for HRTF mixing. */

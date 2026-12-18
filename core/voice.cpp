@@ -979,10 +979,52 @@ auto DoMix(Voice &voice, Voice::State const vstate, unsigned const numSends, uns
     {
         /* Now filter and mix to the appropriate outputs. */
         auto const FilterBuf = std::span{device.FilteredData};
+
+        /* The filters of the targets the voice mixes to all take the same
+         * samples: while more than one runs and none of them interpolates,
+         * they run side by side, one vector lane each, into buffers of their
+         * own (laneOut[target], empty for a target filtered below as usual).
+         */
+        auto laneOut = std::array<std::span<float const>, 1+MaxSendCount>{};
+        {
+            auto first = std::array<BiquadInterpFilter*, MaxBiquadLanes>{};
+            auto second = std::array<BiquadInterpFilter*, MaxBiquadLanes>{};
+            auto dst = std::array<float*, MaxBiquadLanes>{};
+            auto target = std::array<std::size_t, MaxBiquadLanes>{};
+            auto lanes = 0_uz;
+            auto const addLane = [&](BiquadInterpFilter &lp, BiquadInterpFilter &hp,
+                std::size_t const idx) noexcept
+            {
+                if(lanes >= MaxBiquadLanes || !lp.steady() || !hp.steady())
+                    return;
+                first[lanes] = &lp;
+                second[lanes] = &hp;
+                dst[lanes] = device.FilteredLaneData[lanes].data();
+                target[lanes] = idx;
+                ++lanes;
+            };
+            if(voice.mDirect.FilterActive)
+                addLane(chandata->mDryParams.LowPass, chandata->mDryParams.HighPass, 0);
+            for(auto const send : std::views::iota(0u, numSends))
+            {
+                if(!voice.mSend[send].Buffer.empty() && voice.mSend[send].FilterActive)
+                    addLane(chandata->mWetParams[send].LowPass,
+                        chandata->mWetParams[send].HighPass, 1_uz+send);
+            }
+            if(lanes > 1)
+            {
+                DualBiquadInterpLanes(samplespan, std::span{first}.first(lanes),
+                    std::span{second}.first(lanes), std::span{dst}.first(lanes));
+                for(auto const k : std::views::iota(0_uz, lanes))
+                    laneOut[target[k]] = std::span{dst[k], samplespan.size()};
+            }
+        }
+
         {
             auto &parms = chandata->mDryParams;
-            auto const samples = DoFilters(parms.LowPass, parms.HighPass, FilterBuf, samplespan,
-                voice.mDirect.FilterActive);
+            auto const samples = !laneOut[0].empty() ? laneOut[0]
+                : DoFilters(parms.LowPass, parms.HighPass, FilterBuf, samplespan,
+                    voice.mDirect.FilterActive);
 
             if(voice.mFlags.test(VoiceFlag::HasHrtf))
             {
@@ -1009,8 +1051,9 @@ auto DoMix(Voice &voice, Voice::State const vstate, unsigned const numSends, uns
                 continue;
 
             auto &parms = chandata->mWetParams[send];
-            auto const samples = DoFilters(parms.LowPass, parms.HighPass, FilterBuf, samplespan,
-                voice.mSend[send].FilterActive);
+            auto const samples = !laneOut[1_uz+send].empty() ? laneOut[1_uz+send]
+                : DoFilters(parms.LowPass, parms.HighPass, FilterBuf, samplespan,
+                    voice.mSend[send].FilterActive);
 
             auto const targetGains = (vstate == Voice::Playing) ? std::span{parms.Gains.Target}
                 : std::span{SilentCoeffs}.first<MaxAmbiChannels>();

@@ -123,6 +123,10 @@ public:
     /* Rather hacky. It's just here to support "manual" processing. */
     [[nodiscard]]
     auto getComponents() const noexcept NONBLOCKING -> std::array<float, 2> { return {mZ1,mZ2}; }
+    /* b0, b1, b2, a1, a2: for running several filters at once, a filter per vector lane. */
+    [[nodiscard]]
+    auto getCoefficients() const noexcept NONBLOCKING -> std::array<float, 5>
+    { return {mCoeffs.mB0, mCoeffs.mB1, mCoeffs.mB2, mCoeffs.mA1, mCoeffs.mA2}; }
     void setComponents(float const z1, float const z2) noexcept NONBLOCKING { mZ1 = z1; mZ2 = z2; }
     [[nodiscard]]
     auto processOne(float const in, float &z1, float &z2) const noexcept NONBLOCKING -> float
@@ -141,6 +145,13 @@ class BiquadInterpFilter : protected BiquadFilter {
     void setParams(BiquadType type, float f0norm, float gain, float rcpQ) noexcept NONBLOCKING;
 
 public:
+    /* Whether the coefficients are not moving toward new ones: process is then BiquadFilter's. */
+    [[nodiscard]]
+    auto steady() const noexcept NONBLOCKING -> bool { return mCounter <= 0; }
+    using BiquadFilter::getCoefficients;
+    using BiquadFilter::getComponents;
+    using BiquadFilter::setComponents;
+
     void reset() noexcept NONBLOCKING
     {
         BiquadFilter::clear();
@@ -215,5 +226,13 @@ struct DualBiquadInterp {
         NONBLOCKING
     { f0.dualProcess(f1, src, dst); }
 };
+
+/* Up to four filter pairs over the same input: what DualBiquadInterp{*first[k], *second[k]}.process(src, dst[k])
+ * does for each k, for steady filters only (none of them interpolating), one vector lane per pair, so the pairs share
+ * one latency chain instead of one each. A voice's direct path and sends filter the same samples.
+ */
+inline constexpr auto MaxBiquadLanes = std::size_t{4};
+void DualBiquadInterpLanes(std::span<float const> src, std::span<BiquadInterpFilter* const> first,
+    std::span<BiquadInterpFilter* const> second, std::span<float* const> dst) noexcept NONBLOCKING;
 
 #endif /* CORE_FILTERS_BIQUAD_HPP */

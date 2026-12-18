@@ -291,6 +291,92 @@ void BiquadFilter::dualProcess(BiquadFilter &other, std::span<float const> const
     other.mZ2 = z12;
 }
 
+void DualBiquadInterpLanes(std::span<float const> const src,
+    std::span<BiquadInterpFilter* const> const first, std::span<BiquadInterpFilter* const> const second,
+    std::span<float* const> const dst) noexcept NONBLOCKING
+{
+    auto const count = std::min({first.size(), second.size(), dst.size(), MaxBiquadLanes});
+#if defined(__GNUC__) || defined(__clang__)
+    using Lanes = float __attribute__((vector_size(16)));
+    static_assert(MaxBiquadLanes == 4);
+
+    /* Unused lanes run a silent filter (all coefficients 0) whose output goes nowhere. */
+    auto coeffs0 = std::array<std::array<float, 5>, MaxBiquadLanes>{};
+    auto coeffs1 = std::array<std::array<float, 5>, MaxBiquadLanes>{};
+    auto state0 = std::array<std::array<float, 2>, MaxBiquadLanes>{};
+    auto state1 = std::array<std::array<float, 2>, MaxBiquadLanes>{};
+    for(auto const k : std::views::iota(std::size_t{0}, count))
+    {
+        coeffs0[k] = first[k]->getCoefficients();
+        coeffs1[k] = second[k]->getCoefficients();
+        state0[k] = first[k]->getComponents();
+        state1[k] = second[k]->getComponents();
+    }
+    auto const lanes = [](auto const &c, std::size_t const i) noexcept
+    { return Lanes{c[0][i], c[1][i], c[2][i], c[3][i]}; };
+    auto const b00 = lanes(coeffs0, 0), b01 = lanes(coeffs0, 1), b02 = lanes(coeffs0, 2);
+    auto const a01 = lanes(coeffs0, 3), a02 = lanes(coeffs0, 4);
+    auto const b10 = lanes(coeffs1, 0), b11 = lanes(coeffs1, 1), b12 = lanes(coeffs1, 2);
+    auto const a11 = lanes(coeffs1, 3), a12 = lanes(coeffs1, 4);
+    auto z01 = lanes(state0, 0), z02 = lanes(state0, 1);
+    auto z11 = lanes(state1, 0), z12 = lanes(state1, 1);
+
+    /* (BiquadFilter::dualProcess's arithmetic, lane by lane in its order) */
+    auto const step = [&](float const in) noexcept -> Lanes
+    {
+        auto const x0 = Lanes{in, in, in, in};
+        auto const y0 = x0*b00 + z01;
+        z01 = x0*b01 - y0*a01 + z02;
+        z02 = x0*b02 - y0*a02;
+        auto const x1 = y0;
+
+        auto const y1 = x1*b10 + z11;
+        z11 = x1*b11 - y1*a11 + z12;
+        z12 = x1*b12 - y1*a12;
+        return y1;
+    };
+    switch(count)
+    {
+    case 4:
+        for(auto const i : std::views::iota(std::size_t{0}, src.size()))
+        {
+            auto const y = step(src[i]);
+            dst[0][i] = y[0]; dst[1][i] = y[1]; dst[2][i] = y[2]; dst[3][i] = y[3];
+        }
+        break;
+    case 3:
+        for(auto const i : std::views::iota(std::size_t{0}, src.size()))
+        {
+            auto const y = step(src[i]);
+            dst[0][i] = y[0]; dst[1][i] = y[1]; dst[2][i] = y[2];
+        }
+        break;
+    case 2:
+        for(auto const i : std::views::iota(std::size_t{0}, src.size()))
+        {
+            auto const y = step(src[i]);
+            dst[0][i] = y[0]; dst[1][i] = y[1];
+        }
+        break;
+    case 1:
+        for(auto const i : std::views::iota(std::size_t{0}, src.size()))
+            dst[0][i] = step(src[i])[0];
+        break;
+    default:
+        return;
+    }
+
+    for(auto const k : std::views::iota(std::size_t{0}, count))
+    {
+        first[k]->setComponents(z01[k], z02[k]);
+        second[k]->setComponents(z11[k], z12[k]);
+    }
+#else
+    for(auto const k : std::views::iota(std::size_t{0}, count))
+        DualBiquadInterp{*first[k], *second[k]}.process(src, std::span{dst[k], src.size()});
+#endif
+}
+
 void BiquadInterpFilter::dualProcess(BiquadInterpFilter &other, std::span<float const> src,
     std::span<float> dst) noexcept NONBLOCKING
 {

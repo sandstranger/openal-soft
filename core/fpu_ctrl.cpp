@@ -13,18 +13,6 @@
 #include <xmmintrin.h>
 #endif
 
-#include <cstdint>
-
-/* ARM: the FZ bit (24) of FPCR (AArch64) or FPSCR (AArch32 VFP) flushes denormals to zero, as the SSE flags do. The
- * mixer's recursive filters (the reverb's T60 and band filters, the all-passes) ring down into denormals in every
- * tail, and ARMv7's NEON flushes them anyway while its VFP does not: with FZ the scalar and vector paths agree.
- */
-#if defined(__GNUC__) && (defined(__aarch64__) || (defined(__arm__) && defined(__ARM_FP)))
-#define ALSOFT_ARM_FTZ 1
-#else
-#define ALSOFT_ARM_FTZ 0
-#endif
-
 #if HAVE_SSE && !defined(_MM_DENORMALS_ZERO_MASK)
 /* Some headers seem to be missing these? */
 #define _MM_DENORMALS_ZERO_MASK 0x0040u  /* NOLINT(*-reserved-identifier) */
@@ -75,21 +63,6 @@ auto disable_denormals() -> unsigned
     _mm_setcsr(sseState);
     return state;
 
-#elif ALSOFT_ARM_FTZ && defined(__aarch64__)
-
-    auto fpcr = std::uint64_t{};
-    __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
-    __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr | (std::uint64_t{1} << 24)));
-    /* (FPCR's defined bits are all in its low 32) */
-    return static_cast<unsigned>(fpcr);
-
-#elif ALSOFT_ARM_FTZ
-
-    auto fpscr = 0u;
-    __asm__ __volatile__("vmrs %0, fpscr" : "=r"(fpscr));
-    __asm__ __volatile__("vmsr fpscr, %0" : : "r"(fpscr | (1u << 24)));
-    return fpscr;
-
 #else
 
     return 0u;
@@ -104,10 +77,6 @@ auto reset_fpu(unsigned const state [[maybe_unused]]) -> void
 {
 #if (HAVE_SSE_INTRINSICS || HAVE_SSE) && !defined(__powerpc64__)
     _mm_setcsr(state);
-#elif ALSOFT_ARM_FTZ && defined(__aarch64__)
-    __asm__ __volatile__("msr fpcr, %0" : : "r"(std::uint64_t{state}));
-#elif ALSOFT_ARM_FTZ
-    __asm__ __volatile__("vmsr fpscr, %0" : : "r"(state));
 #endif
 }
 
@@ -116,7 +85,7 @@ auto reset_fpu(unsigned const state [[maybe_unused]]) -> void
 
 auto FPUCtl::Set() noexcept NONBLOCKING -> unsigned
 {
-#if HAVE_SSE_INTRINSICS || ALSOFT_ARM_FTZ
+#if HAVE_SSE_INTRINSICS
     return disable_denormals();
 
 #else
@@ -131,7 +100,7 @@ auto FPUCtl::Set() noexcept NONBLOCKING -> unsigned
 
 auto FPUCtl::Reset(unsigned const state [[maybe_unused]]) noexcept NONBLOCKING -> void
 {
-#if HAVE_SSE_INTRINSICS || ALSOFT_ARM_FTZ
+#if HAVE_SSE_INTRINSICS
     reset_fpu(state);
 #elif HAVE_SSE
     if(CPUCapFlags.test(CPUCap::SSE))

@@ -10,6 +10,4 @@ export {
     using ::BiquadInterpFilter;
     using ::DualBiquad;
     using ::DualBiquadInterp;
-    using ::DualBiquadInterpLanes;
-    using ::MaxBiquadLanes;
 }

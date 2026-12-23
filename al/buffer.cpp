@@ -44,6 +44,7 @@ import al.iface;
 import alc.context;
 import alc.device;
 import almalloc;
+import core.ambi_utils;
 import core.except;
 import core.fmt_traits;
 import core.logging;
@@ -88,6 +89,7 @@ import eax.alapi;
 #include "alc/device.h"
 #include "alformat.hpp"
 #include "almalloc.hpp"
+#include "core/ambi_utils.hpp"
 #include "core/except.hpp"
 #include "core/fmt_traits.hpp"
 #include "core/logging.h"
@@ -112,16 +114,95 @@ namespace {
 using SubListAllocator = al::allocator<std::array<al::Buffer, 64>>;
 #endif
 
-constexpr auto AmbiLayoutFromEnum(ALenum const layout) noexcept -> std::optional<AmbiLayout>
+enum class BufferParamI : ALenum {
+    Frequency = AL_FREQUENCY,
+    Bits = AL_BITS,
+    Channels = AL_CHANNELS,
+    Size = AL_SIZE,
+    LoopPointsSOFT = AL_LOOP_POINTS_SOFT,
+    ByteLengthSOFT = AL_BYTE_LENGTH_SOFT,
+    SampleLengthSOFT = AL_SAMPLE_LENGTH_SOFT,
+    UnpackBlockAlignmentSOFT = AL_UNPACK_BLOCK_ALIGNMENT_SOFT,
+    PackBlockAlignmentSOFT = AL_PACK_BLOCK_ALIGNMENT_SOFT,
+    AmbisonicLayoutSOFT = AL_AMBISONIC_LAYOUT_SOFT,
+    AmbisonicScalingSOFT = AL_AMBISONIC_SCALING_SOFT,
+    UnpackAmbisonicOrderSOFT = AL_UNPACK_AMBISONIC_ORDER_SOFT,
+};
+enum class BufferParamF : ALenum {
+    SecLengthSOFT = AL_SEC_LENGTH_SOFT,
+};
+enum class BufferParamP : ALenum {
+    CallbackFunction = AL_BUFFER_CALLBACK_FUNCTION_SOFT,
+    CallbackUserParam = AL_BUFFER_CALLBACK_USER_PARAM_SOFT,
+};
+
+[[nodiscard]] constexpr
+auto NumValsFromProp(BufferParamI const param) noexcept -> unsigned
+{
+    switch(param)
+    {
+    case BufferParamI::Frequency:
+    case BufferParamI::Bits:
+    case BufferParamI::Channels:
+    case BufferParamI::Size:
+    case BufferParamI::ByteLengthSOFT:
+    case BufferParamI::SampleLengthSOFT:
+    case BufferParamI::UnpackBlockAlignmentSOFT:
+    case BufferParamI::PackBlockAlignmentSOFT:
+    case BufferParamI::AmbisonicLayoutSOFT:
+    case BufferParamI::AmbisonicScalingSOFT:
+    case BufferParamI::UnpackAmbisonicOrderSOFT:
+        return 1;
+    case BufferParamI::LoopPointsSOFT:
+        return 2;
+    }
+    return 0;
+}
+[[nodiscard]] constexpr
+auto NumValsFromProp(BufferParamF const param) noexcept -> unsigned
+{
+    switch(param)
+    {
+    case BufferParamF::SecLengthSOFT: return 1;
+    }
+    return 0;
+}
+[[nodiscard]] constexpr
+auto NumValsFromProp(BufferParamP const param) noexcept -> unsigned
+{
+    switch(param)
+    {
+    case BufferParamP::CallbackFunction:
+    case BufferParamP::CallbackUserParam:
+        return 1;
+    }
+    return 0;
+}
+
+template<typename T> [[nodiscard]] constexpr
+auto GetSizeChecker(al::Context& context, ALenum const prop, std::span<T> const values)
+{
+    return [=,&context](std::size_t const expect) -> void
+    {
+        if(values.size() >= expect) [[likely]] return;
+        context.throw_error(AL_INVALID_ENUM, "Property {:#04x} expects {} value{}, got {}",
+            as_unsigned(prop), expect, (expect==1) ? "" : "s", values.size());
+    };
+}
+
+
+[[nodiscard]] constexpr
+auto AmbiLayoutFromEnum(ALenum const layout) noexcept -> std::optional<AmbiLayout>
 {
     switch(layout)
     {
     case AL_FUMA_SOFT: return AmbiLayout::FuMa;
     case AL_ACN_SOFT: return AmbiLayout::ACN;
+    default: return std::nullopt;
     }
-    return std::nullopt;
 }
-constexpr auto EnumFromAmbiLayout(AmbiLayout const layout) -> ALenum
+[[nodiscard]] constexpr
+auto EnumFromAmbiLayout(AmbiLayout const layout) -> ALenum
 {
     switch(layout)
     {
@@ -132,17 +213,19 @@ constexpr auto EnumFromAmbiLayout(AmbiLayout const layout) -> ALenum
         int{al::to_underlying(layout)})};
 }
 
-constexpr auto AmbiScalingFromEnum(ALenum const scale) noexcept -> std::optional<AmbiScaling>
+[[nodiscard]] constexpr
+auto AmbiScalingFromEnum(ALenum const scale) noexcept -> std::optional<AmbiScaling>
 {
     switch(scale)
     {
     case AL_FUMA_SOFT: return AmbiScaling::FuMa;
     case AL_SN3D_SOFT: return AmbiScaling::SN3D;
     case AL_N3D_SOFT: return AmbiScaling::N3D;
+    default: return std::nullopt;
     }
-    return std::nullopt;
 }
-constexpr auto EnumFromAmbiScaling(AmbiScaling const scale) -> ALenum
+[[nodiscard]] constexpr
+auto EnumFromAmbiScaling(AmbiScaling const scale) -> ALenum
 {
     switch(scale)
     {
@@ -155,17 +238,19 @@ constexpr auto EnumFromAmbiScaling(AmbiScaling const scale) -> ALenum
 }
 
 #if ALSOFT_EAX
-constexpr auto EaxStorageFromEnum(ALenum const scale) noexcept -> std::optional<EaxStorage>
+[[nodiscard]] constexpr
+auto EaxStorageFromEnum(ALenum const scale) noexcept -> std::optional<EaxStorage>
 {
     switch(scale)
     {
     case AL_STORAGE_AUTOMATIC: return EaxStorage::Automatic;
     case AL_STORAGE_ACCESSIBLE: return EaxStorage::Accessible;
     case AL_STORAGE_HARDWARE: return EaxStorage::Hardware;
+    default: return std::nullopt;
     }
-    return std::nullopt;
 }
-constexpr auto EnumFromEaxStorage(EaxStorage const storage) -> ALenum
+[[nodiscard]] constexpr
+auto EnumFromEaxStorage(EaxStorage const storage) -> ALenum
 {
     switch(storage)
     {
@@ -245,14 +330,14 @@ catch(...) {
 auto AllocBuffer(al::Device& device) noexcept -> gsl::not_null<al::Buffer*>
 {
     auto const sublist = std::ranges::find_if(device.BufferList,
-        [](BufferSubList const &slist) { return slist.mFreeMask != 0; });
+        [](BufferSubList const& slist) { return slist.mFreeMask != 0; });
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(device.BufferList.begin(), sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
 
     auto const buffer = gsl::make_not_null(std::construct_at(&(*sublist->mBuffers)[slidx]));
 
     /* Add 1 to avoid buffer ID 0. */
-    buffer->mId = gsl::narrow_cast<ALuint>((lidx<<6) | slidx) + 1;
+    buffer->mId = ((lidx<<6) | slidx) + 1;
 
     sublist->mFreeMask &= ~(std::uint64_t{1} << slidx);
 
@@ -793,7 +878,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -825,7 +910,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -869,7 +954,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -900,7 +985,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -925,7 +1010,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -986,7 +1071,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -1039,7 +1124,7 @@ try {
 catch(al::base_exception&) {
     return nullptr;
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
     return nullptr;
 }
@@ -1059,7 +1144,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -1088,92 +1173,111 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alBufferf_(al::Context& context, ALuint const buffer, ALenum const param,
-    float const value [[maybe_unused]]) noexcept
+void alBufferfvzSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALfloat const*const valptr [[maybe_unused]], std::size_t const count [[maybe_unused]]) noexcept
 try {
     auto& device = *context.mALDevice;
     auto const buflock = std::lock_guard{device.BufferLock};
 
     std::ignore = LookupBuffer(context, buffer);
+    /* Query only */
 
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer float property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
+void alBufferf_(al::Context& context, ALuint const buffer, ALenum const param, ALfloat const value)
+    noexcept
+{
+    alBufferfvzSOFT_(context, buffer, param, &value, 1);
+}
+
 void alBuffer3f_(al::Context& context, ALuint const buffer, ALenum const param,
-    float const value1 [[maybe_unused]], float const value2 [[maybe_unused]],
-    float const value3 [[maybe_unused]]) noexcept
+    ALfloat const value1, ALfloat const value2, ALfloat const value3) noexcept
 try {
-    auto& device = *context.mALDevice;
-    auto const buflock = std::lock_guard{device.BufferLock};
-
-    std::ignore = LookupBuffer(context, buffer);
-
+    if(NumValsFromProp(BufferParamF{param}) == 3)
+    {
+        auto const vals = std::array{value1, value2, value3};
+        return alBufferfvzSOFT_(context, buffer, param, vals.data(), vals.size());
+    }
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer 3-float property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 void alBufferfv_(al::Context& context, ALuint const buffer, ALenum const param,
-    float const *const values) noexcept
+    ALfloat const*const values) noexcept
 try {
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
-
-    std::ignore = LookupBuffer(context, buffer);
-    if(!values)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid buffer float-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(BufferParamF{param}); count > 0)
+        alBufferfvzSOFT_(context, buffer, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid buffer float property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alBufferi_(al::Context& context, ALuint const buffer, ALenum const param, ALint const value)
-    noexcept
+void alBufferivzSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALint const*const valptr, std::size_t const count) noexcept
 try {
+    if(!valptr)
+        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     auto& device = *context.mALDevice;
     auto const buflock = std::lock_guard{device.BufferLock};
 
     auto& albuf = LookupBuffer(context, buffer);
-    switch(param)
+    switch(BufferParamI{param})
     {
-    case AL_UNPACK_BLOCK_ALIGNMENT_SOFT:
-        if(value < 0)
-            context.throw_error(AL_INVALID_VALUE, "Invalid unpack block alignment {}", value);
-        albuf.mUnpackAlign = gsl::narrow_cast<ALuint>(value);
+    case BufferParamI::Frequency:
+    case BufferParamI::Bits:
+    case BufferParamI::Channels:
+    case BufferParamI::Size:
+    case BufferParamI::ByteLengthSOFT:
+    case BufferParamI::SampleLengthSOFT:
+        context.throw_error(AL_INVALID_OPERATION, "Setting read-only buffer property {:#04x}",
+            as_unsigned(param));
+
+    case BufferParamI::UnpackBlockAlignmentSOFT:
+        CheckSize(1);
+        if(values[0] < 0)
+            context.throw_error(AL_INVALID_VALUE, "Invalid unpack block alignment {}", values[0]);
+        albuf.mUnpackAlign = gsl::narrow_cast<ALuint>(values[0]);
         return;
 
-    case AL_PACK_BLOCK_ALIGNMENT_SOFT:
-        if(value < 0)
-            context.throw_error(AL_INVALID_VALUE, "Invalid pack block alignment {}", value);
-        albuf.mPackAlign = gsl::narrow_cast<ALuint>(value);
+    case BufferParamI::PackBlockAlignmentSOFT:
+        CheckSize(1);
+        if(values[0] < 0)
+            context.throw_error(AL_INVALID_VALUE, "Invalid pack block alignment {}", values[0]);
+        albuf.mPackAlign = gsl::narrow_cast<ALuint>(values[0]);
         return;
 
-    case AL_AMBISONIC_LAYOUT_SOFT:
+    case BufferParamI::AmbisonicLayoutSOFT:
+        CheckSize(1);
         if(albuf.mRef.load(std::memory_order_relaxed) != 0)
             context.throw_error(AL_INVALID_OPERATION,
                 "Modifying in-use buffer {}'s ambisonic layout", buffer);
-        if(const auto layout = AmbiLayoutFromEnum(value))
+        if(const auto layout = AmbiLayoutFromEnum(values[0]))
         {
             if(layout.value() == AmbiLayout::FuMa && albuf.mAmbiOrder > 3)
                 context.throw_error(AL_INVALID_OPERATION,
@@ -1183,13 +1287,14 @@ try {
             return;
         }
         context.throw_error(AL_INVALID_VALUE, "Invalid unpack ambisonic layout {:#04x}",
-            as_unsigned(value));
+            as_unsigned(values[0]));
 
-    case AL_AMBISONIC_SCALING_SOFT:
+    case BufferParamI::AmbisonicScalingSOFT:
+        CheckSize(1);
         if(albuf.mRef.load(std::memory_order_relaxed) != 0)
             context.throw_error(AL_INVALID_OPERATION,
                 "Modifying in-use buffer {}'s ambisonic scaling", buffer);
-        if(const auto scaling = AmbiScalingFromEnum(value))
+        if(const auto scaling = AmbiScalingFromEnum(values[0]))
         {
             if(scaling.value() == AmbiScaling::FuMa && albuf.mAmbiOrder > 3)
                 context.throw_error(AL_INVALID_OPERATION,
@@ -1199,12 +1304,27 @@ try {
             return;
         }
         context.throw_error(AL_INVALID_VALUE, "Invalid unpack ambisonic scaling {:#04x}",
-            as_unsigned(value));
+            as_unsigned(values[0]));
 
-    case AL_UNPACK_AMBISONIC_ORDER_SOFT:
-        if(value < 1 || value > 14)
-            context.throw_error(AL_INVALID_VALUE, "Invalid unpack ambisonic order {}", value);
-        albuf.mUnpackAmbiOrder = gsl::narrow_cast<ALuint>(value);
+    case BufferParamI::UnpackAmbisonicOrderSOFT:
+        CheckSize(1);
+        if(values[0] < 1 or values[0] > 14)
+            context.throw_error(AL_INVALID_VALUE, "Invalid unpack ambisonic order {}", values[0]);
+        albuf.mUnpackAmbiOrder = gsl::narrow_cast<ALuint>(values[0]);
+        return;
+
+    case BufferParamI::LoopPointsSOFT:
+        CheckSize(2);
+        if(albuf.mRef.load(std::memory_order_relaxed) != 0)
+            context.throw_error(AL_INVALID_OPERATION, "Modifying in-use buffer {}'s loop points",
+                buffer);
+        if(values[0] < 0 or values[0] >= values[1]
+            or gsl::narrow_cast<ALuint>(values[1]) > albuf.mSampleLen)
+            context.throw_error(AL_INVALID_VALUE,
+                "Invalid loop point range {} -> {} on buffer {}", values[0], values[1], buffer);
+
+        albuf.mLoopStart = gsl::narrow_cast<ALuint>(values[0]);
+        albuf.mLoopEnd = gsl::narrow_cast<ALuint>(values[1]);
         return;
     }
 
@@ -1213,90 +1333,66 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
+void alBufferi_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALint const value) noexcept
+{
+    alBufferivzSOFT_(context, buffer, param, &value, 1);
+}
+
 void alBuffer3i_(al::Context& context, ALuint const buffer, ALenum const param,
-    ALint const value1 [[maybe_unused]], ALint const value2 [[maybe_unused]],
-    ALint const value3 [[maybe_unused]]) noexcept
+    ALint const value1, ALint const value2, ALint const value3) noexcept
 try {
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
-
-    std::ignore = LookupBuffer(context, buffer);
-
+    if(NumValsFromProp(BufferParamI{param}) == 3)
+    {
+        auto const vals = std::array{value1, value2, value3};
+        return alBufferivzSOFT_(context, buffer, param, vals.data(), vals.size());
+    }
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer 3-integer property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 void alBufferiv_(al::Context& context, ALuint const buffer, ALenum const param,
-    ALint const *const values) noexcept
+    ALint const*const values) noexcept
 try {
-    if(!values)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    switch(param)
-    {
-    case AL_UNPACK_BLOCK_ALIGNMENT_SOFT:
-    case AL_PACK_BLOCK_ALIGNMENT_SOFT:
-    case AL_AMBISONIC_LAYOUT_SOFT:
-    case AL_AMBISONIC_SCALING_SOFT:
-    case AL_UNPACK_AMBISONIC_ORDER_SOFT:
-        alBufferi_(context, buffer, param, *values);
-        return;
-    }
-
-    auto& device = *context.mALDevice;
-    auto const buflock = std::lock_guard{device.BufferLock};
-
-    auto& albuf = LookupBuffer(context, buffer);
-    switch(param)
-    {
-    case AL_LOOP_POINTS_SOFT:
-        const auto vals = std::span{values, 2_uz};
-        if(albuf.mRef.load(std::memory_order_relaxed) != 0)
-            context.throw_error(AL_INVALID_OPERATION, "Modifying in-use buffer {}'s loop points",
-                buffer);
-        if(vals[0] < 0 || vals[0] >= vals[1]
-            || gsl::narrow_cast<ALuint>(vals[1]) > albuf.mSampleLen)
-            context.throw_error(AL_INVALID_VALUE,
-                "Invalid loop point range {} -> {} on buffer {}", vals[0], vals[1], buffer);
-
-        albuf.mLoopStart = gsl::narrow_cast<ALuint>(vals[0]);
-        albuf.mLoopEnd = gsl::narrow_cast<ALuint>(vals[1]);
-        return;
-    }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid buffer integer-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(BufferParamI{param}); count > 0)
+        alBufferivzSOFT_(context, buffer, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid buffer integer property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alGetBufferf_(al::Context& context, ALuint const buffer, ALenum const param,
-    float *const value) noexcept
+void alGetBufferfvzSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALfloat*const valptr, std::size_t const count) noexcept
 try {
+    if(!valptr)
+        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     auto& device = *context.mALDevice;
     auto const buflock = std::lock_guard{device.BufferLock};
 
     auto const& albuf = LookupBuffer(context, buffer);
-    if(!value)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    switch(param)
+    switch(BufferParamF{param})
     {
-    case AL_SEC_LENGTH_SOFT:
-        *value = (albuf.mSampleRate < 1) ? 0.0f :
+    case BufferParamF::SecLengthSOFT:
+        CheckSize(1);
+        values[0] = (albuf.mSampleRate < 1) ? 0.0f :
             (gsl::narrow_cast<float>(albuf.mSampleLen)/gsl::narrow_cast<float>(albuf.mSampleRate));
         return;
     }
@@ -1306,118 +1402,136 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetBuffer3f_(al::Context& context, ALuint const buffer, ALenum const param,
-    float *const value1, float *const value2, float *const value3) noexcept
-try {
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
+void alGetBufferf_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALfloat*const value) noexcept
+{
+    alGetBufferfvzSOFT_(context, buffer, param, value, 1);
+}
 
-    std::ignore = LookupBuffer(context, buffer);
+void alGetBuffer3f_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALfloat*const value1, ALfloat*const value2, ALfloat*const value3) noexcept
+try {
     if(!value1 || !value2 || !value3)
         context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
+    if(NumValsFromProp(BufferParamF{param}) == 3)
+    {
+        auto vals = std::array<ALfloat, 3>{};
+        alGetBufferfvzSOFT_(context, buffer, param, vals.data(), vals.size());
+        std::ranges::copy(vals, std::views::transform(std::array{value1, value2, value3},
+            al::dereference{}).begin());
+        return;
+    }
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer 3-float property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 void alGetBufferfv_(al::Context& context, ALuint const buffer, ALenum const param,
-    float *const values) noexcept
+    ALfloat*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_SEC_LENGTH_SOFT:
-        alGetBufferf_(context, buffer, param, values);
-        return;
-    }
-
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
-
-    std::ignore = LookupBuffer(context, buffer);
-    if(!values)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid buffer float-vector property {:#04x}",
-        as_unsigned(param));
+    if (auto const count = NumValsFromProp(BufferParamF{param}); count > 0)
+        alGetBufferfvzSOFT_(context, buffer, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid buffer float property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alGetBufferi_(al::Context& context, ALuint const buffer, ALenum const param,
-    ALint *const value) noexcept
+void alGetBufferivzSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALint*const valptr, std::size_t const count) noexcept
 try {
+    if(!valptr)
+        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     auto& device = *context.mALDevice;
     auto const buflock = std::lock_guard{device.BufferLock};
 
     auto const& albuf = LookupBuffer(context, buffer);
-    if(!value)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
 
-    switch(param)
+    switch(BufferParamI{param})
     {
-    case AL_FREQUENCY:
-        *value = gsl::narrow_cast<ALint>(albuf.mSampleRate);
+    case BufferParamI::Frequency:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mSampleRate);
         return;
 
-    case AL_BITS:
-        *value = (albuf.mType == FmtType::IMA4 || albuf.mType == FmtType::MSADPCM) ? 4
+    case BufferParamI::Bits:
+        CheckSize(1);
+        values[0] = (albuf.mType == FmtType::IMA4 || albuf.mType == FmtType::MSADPCM) ? 4
             : gsl::narrow_cast<ALint>(albuf.bytesFromFmt() * 8u);
         return;
 
-    case AL_CHANNELS:
-        *value = gsl::narrow_cast<ALint>(albuf.channelsFromFmt());
+    case BufferParamI::Channels:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.channelsFromFmt());
         return;
 
-    case AL_SIZE:
+    case BufferParamI::Size:
+        CheckSize(1);
         if(albuf.mCallback)
-            *value = 0;
+            values[0] = 0;
         else
-            *value = std::visit([](auto &dataspan) -> ALint
+            values[0] = std::visit([](auto &dataspan) -> ALint
                 { return gsl::narrow_cast<ALint>(dataspan.size_bytes()); },
                 albuf.mData);
         return;
 
-    case AL_BYTE_LENGTH_SOFT:
-        *value = gsl::narrow_cast<ALint>(albuf.mSampleLen / albuf.mBlockAlign
+    case BufferParamI::ByteLengthSOFT:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mSampleLen / albuf.mBlockAlign
             * albuf.blockSizeFromFmt());
         return;
 
-    case AL_SAMPLE_LENGTH_SOFT:
-        *value = gsl::narrow_cast<ALint>(albuf.mSampleLen);
+    case BufferParamI::SampleLengthSOFT:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mSampleLen);
         return;
 
-    case AL_UNPACK_BLOCK_ALIGNMENT_SOFT:
-        *value = gsl::narrow_cast<ALint>(albuf.mUnpackAlign);
+    case BufferParamI::UnpackBlockAlignmentSOFT:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mUnpackAlign);
         return;
 
-    case AL_PACK_BLOCK_ALIGNMENT_SOFT:
-        *value = gsl::narrow_cast<ALint>(albuf.mPackAlign);
+    case BufferParamI::PackBlockAlignmentSOFT:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mPackAlign);
         return;
 
-    case AL_AMBISONIC_LAYOUT_SOFT:
-        *value = EnumFromAmbiLayout(albuf.mAmbiLayout);
+    case BufferParamI::AmbisonicLayoutSOFT:
+        CheckSize(1);
+        values[0] = EnumFromAmbiLayout(albuf.mAmbiLayout);
         return;
 
-    case AL_AMBISONIC_SCALING_SOFT:
-        *value = EnumFromAmbiScaling(albuf.mAmbiScaling);
+    case BufferParamI::AmbisonicScalingSOFT:
+        CheckSize(1);
+        values[0] = EnumFromAmbiScaling(albuf.mAmbiScaling);
         return;
 
-    case AL_UNPACK_AMBISONIC_ORDER_SOFT:
-        *value = gsl::narrow_cast<ALint>(albuf.mUnpackAmbiOrder);
+    case BufferParamI::UnpackAmbisonicOrderSOFT:
+        CheckSize(1);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mUnpackAmbiOrder);
         return;
+
+    case BufferParamI::LoopPointsSOFT:
+        CheckSize(2);
+        values[0] = gsl::narrow_cast<ALint>(albuf.mLoopStart);
+        values[1] = gsl::narrow_cast<ALint>(albuf.mLoopEnd);
+        break;
     }
 
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer integer property {:#04x}",
@@ -1425,94 +1539,76 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetBuffer3i_(al::Context& context, ALuint const buffer, ALenum const param,
-    ALint *const value1, ALint *const value2, ALint *const value3) noexcept
-try {
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
+void alGetBufferi_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALint*const value) noexcept
+{
+    alGetBufferivzSOFT_(context, buffer, param, value, 1);
+}
 
-    std::ignore = LookupBuffer(context, buffer);
+void alGetBuffer3i_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALint*const value1, ALint*const value2, ALint*const value3) noexcept
+try {
     if(!value1 || !value2 || !value3)
         context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
+    if(NumValsFromProp(BufferParamI{param}) == 3)
+    {
+        auto vals = std::array<ALint, 3>{};
+        alGetBufferivzSOFT_(context, buffer, param, vals.data(), vals.size());
+        std::ranges::copy(vals, std::views::transform(std::array{value1, value2, value3},
+            al::dereference{}).begin());
+        return;
+    }
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer 3-integer property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 void alGetBufferiv_(al::Context& context, ALuint const buffer, ALenum const param,
-    ALint *const values) noexcept
+    ALint*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_FREQUENCY:
-    case AL_BITS:
-    case AL_CHANNELS:
-    case AL_SIZE:
-    case AL_INTERNAL_FORMAT_SOFT:
-    case AL_BYTE_LENGTH_SOFT:
-    case AL_SAMPLE_LENGTH_SOFT:
-    case AL_UNPACK_BLOCK_ALIGNMENT_SOFT:
-    case AL_PACK_BLOCK_ALIGNMENT_SOFT:
-    case AL_AMBISONIC_LAYOUT_SOFT:
-    case AL_AMBISONIC_SCALING_SOFT:
-    case AL_UNPACK_AMBISONIC_ORDER_SOFT:
-        alGetBufferi_(context, buffer, param, values);
-        return;
-    }
-
-    auto& device = *context.mALDevice;
-    auto const buflock = std::lock_guard{device.BufferLock};
-
-    auto const& albuf = LookupBuffer(context, buffer);
-    if(!values)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    switch(param)
-    {
-    case AL_LOOP_POINTS_SOFT:
-        const auto vals = std::span{values, 2_uz};
-        vals[0] = gsl::narrow_cast<ALint>(albuf.mLoopStart);
-        vals[1] = gsl::narrow_cast<ALint>(albuf.mLoopEnd);
-        return;
-    }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid buffer integer-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(BufferParamI{param}); count > 0)
+        alGetBufferivzSOFT_(context, buffer, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid buffer integer property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alGetBufferPtrSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
-    void **const value) noexcept
+void alGetBufferPtrvzSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALvoid**const valptr, std::size_t const count) noexcept
 try {
+    if(!valptr)
+        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     auto& device = *context.mALDevice;
     auto const buflock = std::lock_guard{device.BufferLock};
 
     auto const& albuf = LookupBuffer(context, buffer);
-    if(!value)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    switch(param)
+    switch(BufferParamP{param})
     {
-    case AL_BUFFER_CALLBACK_FUNCTION_SOFT:
+    case BufferParamP::CallbackFunction:
+        CheckSize(1);
         /* NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) */
-        *value = reinterpret_cast<void*>(albuf.mCallback);
+        values[0] = reinterpret_cast<void*>(albuf.mCallback);
         return;
-    case AL_BUFFER_CALLBACK_USER_PARAM_SOFT:
-        *value = albuf.mUserData;
+    case BufferParamP::CallbackUserParam:
+        CheckSize(1);
+        values[0] = albuf.mUserData;
         return;
     }
 
@@ -1521,53 +1617,50 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetBuffer3PtrSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
-    void **const value1, void **const value2, void **const value3) noexcept
-try {
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
+void alGetBufferPtrSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALvoid**const value) noexcept
+{
+    alGetBufferPtrvzSOFT_(context, buffer, param, value, 1);
+}
 
-    std::ignore = LookupBuffer(context, buffer);
+void alGetBuffer3PtrSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
+    ALvoid**const value1, ALvoid**const value2, ALvoid**const value3) noexcept
+try {
     if(!value1 || !value2 || !value3)
         context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
+    if(NumValsFromProp(BufferParamP{param}) == 3)
+    {
+        auto vals = std::array<ALvoid*, 3>{};
+        alGetBufferPtrvzSOFT_(context, buffer, param, vals.data(), vals.size());
+        std::ranges::copy(vals, std::views::transform(std::array{value1, value2, value3},
+            al::dereference{}).begin());
+        return;
+    }
     context.throw_error(AL_INVALID_ENUM, "Invalid buffer 3-pointer property {:#04x}",
         as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 void alGetBufferPtrvSOFT_(al::Context& context, ALuint const buffer, ALenum const param,
-    void **const values) noexcept
+    ALvoid**const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_BUFFER_CALLBACK_FUNCTION_SOFT:
-    case AL_BUFFER_CALLBACK_USER_PARAM_SOFT:
-        alGetBufferPtrSOFT_(context, buffer, param, values);
-        return;
-    }
-
-    auto& device = *context.mALDevice;
-    auto const buflock [[maybe_unused]] = std::lock_guard{device.BufferLock};
-
-    std::ignore = LookupBuffer(context, buffer);
-    if(!values)
-        context.throw_error(AL_INVALID_VALUE, "NULL pointer");
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid buffer pointer-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(BufferParamP{param}); count > 0)
+        alGetBufferPtrvzSOFT_(context, buffer, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid buffer pointer property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -1673,7 +1766,7 @@ try {
 catch(al::base_exception&) {
     return AL_FALSE;
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
     return AL_FALSE;
 }
@@ -1696,7 +1789,7 @@ try {
 catch(al::base_exception&) {
     return AL_NONE;
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
     return AL_NONE;
 }
@@ -1721,22 +1814,27 @@ DECL_FUNCEXT(AL_API, void, alFlushMappedBuffer,SOFT, ALuint,buffer, ALsizei,offs
 DECL_FUNC(AL_API, void, alBufferf, ALuint,buffer, ALenum,param, ALfloat,value)
 DECL_FUNC(AL_API, void, alBuffer3f, ALuint,buffer, ALenum,param, ALfloat,value1, ALfloat,value2, ALfloat,value3)
 DECL_FUNC(AL_API, void, alBufferfv, ALuint,buffer, ALenum,param, const ALfloat*,values)
+DECL_FUNCEXT(FORCE_ALIGN, void, alBufferfvz,SOFT, ALuint,buffer, ALenum,param, const ALfloat*,valptr, std::size_t,count)
 
 DECL_FUNC(AL_API, void, alBufferi, ALuint,buffer, ALenum,param, ALint,value)
 DECL_FUNC(AL_API, void, alBuffer3i, ALuint,buffer, ALenum,param, ALint,value1, ALint,value2, ALint,value3)
 DECL_FUNC(AL_API, void, alBufferiv, ALuint,buffer, ALenum,param, const ALint*,values)
+DECL_FUNCEXT(FORCE_ALIGN, void, alBufferivz,SOFT, ALuint,buffer, ALenum,param, const ALint*,valptr, std::size_t,count)
 
 DECL_FUNC(AL_API, void, alGetBufferf, ALuint,buffer, ALenum,param, ALfloat*,value)
 DECL_FUNC(AL_API, void, alGetBuffer3f, ALuint,buffer, ALenum,param, ALfloat*,value1, ALfloat*,value2, ALfloat*,value3)
 DECL_FUNC(AL_API, void, alGetBufferfv, ALuint,buffer, ALenum,param, ALfloat*,values)
+DECL_FUNCEXT(FORCE_ALIGN, void, alGetBufferfvz,SOFT, ALuint,buffer, ALenum,param, ALfloat*,valptr, std::size_t,count)
 
 DECL_FUNC(AL_API, void, alGetBufferi, ALuint,buffer, ALenum,param, ALint*,value)
 DECL_FUNC(AL_API, void, alGetBuffer3i, ALuint,buffer, ALenum,param, ALint*,value1, ALint*,value2, ALint*,value3)
 DECL_FUNC(AL_API, void, alGetBufferiv, ALuint,buffer, ALenum,param, ALint*,values)
+DECL_FUNCEXT(FORCE_ALIGN, void, alGetBufferivz,SOFT, ALuint,buffer, ALenum,param, ALint*,valptr, std::size_t,count)
 
 DECL_FUNCEXT(AL_API, void, alGetBufferPtr,SOFT, ALuint,buffer, ALenum,param, ALvoid**,value)
 DECL_FUNCEXT(AL_API, void, alGetBuffer3Ptr,SOFT, ALuint,buffer, ALenum,param, ALvoid**,value1, ALvoid**,value2, ALvoid**,value3)
 DECL_FUNCEXT(AL_API, void, alGetBufferPtrv,SOFT, ALuint,buffer, ALenum,param, ALvoid**,values)
+DECL_FUNCEXT(FORCE_ALIGN, void, alGetBufferPtrvz,SOFT, ALuint,buffer, ALenum,param, ALvoid**,valptr, std::size_t,count)
 
 #if ALSOFT_EAX
 DECL_FUNC(FORCE_ALIGN, ALboolean, EAXSetBufferMode, ALsizei,n, const ALuint*,buffers, ALint,value)

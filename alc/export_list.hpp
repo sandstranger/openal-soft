@@ -18,8 +18,8 @@
 #if defined(__linux__) && !defined(AL_LIBTYPE_STATIC) && __has_cpp_attribute(gnu::alias)
 #include "opthelper_macros.hpp"
 
-#define GetFuncPtr(x) reinterpret_cast<void*>(&x##_)
-#define DeclareFuncAlias(x) extern "C" DECL_HIDDEN decltype(x) x##_;
+#define GetFuncPtr(x) reinterpret_cast<void*>(&x##_hidden)
+#define DeclareFuncAlias(x) extern "C" DECL_HIDDEN decltype(x) x##_hidden;
 
 #else
 
@@ -228,6 +228,49 @@ DeclareFuncAlias(alGetObjectLabelEXT)
 DeclareFuncAlias(alGetPointerEXT)
 DeclareFuncAlias(alGetPointervEXT)
 
+DeclareFuncAlias(alListenerivzSOFT)
+DeclareFuncAlias(alListenerfvzSOFT)
+DeclareFuncAlias(alGetListenerivzSOFT)
+DeclareFuncAlias(alGetListenerfvzSOFT)
+
+DeclareFuncAlias(alBufferivzSOFT)
+DeclareFuncAlias(alBufferfvzSOFT)
+DeclareFuncAlias(alGetBufferivzSOFT)
+DeclareFuncAlias(alGetBufferfvzSOFT)
+DeclareFuncAlias(alGetBufferPtrvzSOFT)
+
+DeclareFuncAlias(alSourceivzSOFT)
+DeclareFuncAlias(alSourcefvzSOFT)
+DeclareFuncAlias(alSourcedvzSOFT)
+DeclareFuncAlias(alSourcei64vzSOFT)
+DeclareFuncAlias(alGetSourceivzSOFT)
+DeclareFuncAlias(alGetSourcefvzSOFT)
+DeclareFuncAlias(alGetSourcedvzSOFT)
+DeclareFuncAlias(alGetSourcei64vzSOFT)
+
+DeclareFuncAlias(alGetBooleanvzSOFT)
+DeclareFuncAlias(alGetDoublevzSOFT)
+DeclareFuncAlias(alGetFloatvzSOFT)
+DeclareFuncAlias(alGetIntegervzSOFT)
+DeclareFuncAlias(alGetInteger64vzSOFT)
+DeclareFuncAlias(alGetPointervzSOFT)
+
+DeclareFuncAlias(alEffectivzSOFT)
+DeclareFuncAlias(alEffectfvzSOFT)
+DeclareFuncAlias(alGetEffectivzSOFT)
+DeclareFuncAlias(alGetEffectfvzSOFT)
+
+DeclareFuncAlias(alFilterivzSOFT)
+DeclareFuncAlias(alFilterfvzSOFT)
+DeclareFuncAlias(alGetFilterivzSOFT)
+DeclareFuncAlias(alGetFilterfvzSOFT)
+
+DeclareFuncAlias(alAuxiliaryEffectSlotivzSOFT)
+DeclareFuncAlias(alAuxiliaryEffectSlotfvzSOFT)
+DeclareFuncAlias(alGetAuxiliaryEffectSlotivzSOFT)
+DeclareFuncAlias(alGetAuxiliaryEffectSlotfvzSOFT)
+
+/* Direct Context functions */
 DeclareFuncAlias(alcGetProcAddress2)
 DeclareFuncAlias(alEnableDirect)
 DeclareFuncAlias(alDisableDirect)
@@ -380,6 +423,48 @@ DeclareFuncAlias(alObjectLabelDirectEXT)
 DeclareFuncAlias(alGetObjectLabelDirectEXT)
 DeclareFuncAlias(alGetPointerDirectEXT)
 DeclareFuncAlias(alGetPointervDirectEXT)
+
+DeclareFuncAlias(alListenerivzDirectSOFT)
+DeclareFuncAlias(alListenerfvzDirectSOFT)
+DeclareFuncAlias(alGetListenerivzDirectSOFT)
+DeclareFuncAlias(alGetListenerfvzDirectSOFT)
+
+DeclareFuncAlias(alBufferivzDirectSOFT)
+DeclareFuncAlias(alBufferfvzDirectSOFT)
+DeclareFuncAlias(alGetBufferivzDirectSOFT)
+DeclareFuncAlias(alGetBufferfvzDirectSOFT)
+DeclareFuncAlias(alGetBufferPtrvzDirectSOFT)
+
+DeclareFuncAlias(alSourceivzDirectSOFT)
+DeclareFuncAlias(alSourcefvzDirectSOFT)
+DeclareFuncAlias(alSourcedvzDirectSOFT)
+DeclareFuncAlias(alSourcei64vzDirectSOFT)
+DeclareFuncAlias(alGetSourceivzDirectSOFT)
+DeclareFuncAlias(alGetSourcefvzDirectSOFT)
+DeclareFuncAlias(alGetSourcedvzDirectSOFT)
+DeclareFuncAlias(alGetSourcei64vzDirectSOFT)
+
+DeclareFuncAlias(alGetBooleanvzDirectSOFT)
+DeclareFuncAlias(alGetDoublevzDirectSOFT)
+DeclareFuncAlias(alGetFloatvzDirectSOFT)
+DeclareFuncAlias(alGetIntegervzDirectSOFT)
+DeclareFuncAlias(alGetInteger64vzDirectSOFT)
+DeclareFuncAlias(alGetPointervzDirectSOFT)
+
+DeclareFuncAlias(alEffectivzDirectSOFT)
+DeclareFuncAlias(alEffectfvzDirectSOFT)
+DeclareFuncAlias(alGetEffectivzDirectSOFT)
+DeclareFuncAlias(alGetEffectfvzDirectSOFT)
+
+DeclareFuncAlias(alFilterivzDirectSOFT)
+DeclareFuncAlias(alFilterfvzDirectSOFT)
+DeclareFuncAlias(alGetFilterivzDirectSOFT)
+DeclareFuncAlias(alGetFilterfvzDirectSOFT)
+
+DeclareFuncAlias(alAuxiliaryEffectSlotivzDirectSOFT)
+DeclareFuncAlias(alAuxiliaryEffectSlotfvzDirectSOFT)
+DeclareFuncAlias(alGetAuxiliaryEffectSlotivzDirectSOFT)
+DeclareFuncAlias(alGetAuxiliaryEffectSlotfvzDirectSOFT)
 
 #if ALSOFT_EAX
 DeclareFuncAlias(EAXGet)
@@ -602,6 +687,48 @@ inline auto const alcFunctions = std::to_array<FuncExport>({
     DECL(alGetPointerEXT),
     DECL(alGetPointervEXT),
 
+    DECL(alListenerivzSOFT),
+    DECL(alListenerfvzSOFT),
+    DECL(alGetListenerivzSOFT),
+    DECL(alGetListenerfvzSOFT),
+
+    DECL(alBufferivzSOFT),
+    DECL(alBufferfvzSOFT),
+    DECL(alGetBufferivzSOFT),
+    DECL(alGetBufferfvzSOFT),
+    DECL(alGetBufferPtrvzSOFT),
+
+    DECL(alSourceivzSOFT),
+    DECL(alSourcefvzSOFT),
+    DECL(alSourcedvzSOFT),
+    DECL(alSourcei64vzSOFT),
+    DECL(alGetSourceivzSOFT),
+    DECL(alGetSourcefvzSOFT),
+    DECL(alGetSourcedvzSOFT),
+    DECL(alGetSourcei64vzSOFT),
+
+    DECL(alGetBooleanvzSOFT),
+    DECL(alGetDoublevzSOFT),
+    DECL(alGetFloatvzSOFT),
+    DECL(alGetIntegervzSOFT),
+    DECL(alGetInteger64vzSOFT),
+    DECL(alGetPointervzSOFT),
+
+    DECL(alEffectivzSOFT),
+    DECL(alEffectfvzSOFT),
+    DECL(alGetEffectivzSOFT),
+    DECL(alGetEffectfvzSOFT),
+
+    DECL(alFilterivzSOFT),
+    DECL(alFilterfvzSOFT),
+    DECL(alGetFilterivzSOFT),
+    DECL(alGetFilterfvzSOFT),
+
+    DECL(alAuxiliaryEffectSlotivzSOFT),
+    DECL(alAuxiliaryEffectSlotfvzSOFT),
+    DECL(alGetAuxiliaryEffectSlotivzSOFT),
+    DECL(alGetAuxiliaryEffectSlotfvzSOFT),
+
     /* Direct Context functions */
     DECL(alcGetProcAddress2),
     DECL(alEnableDirect),
@@ -755,6 +882,48 @@ inline auto const alcFunctions = std::to_array<FuncExport>({
     DECL(alGetObjectLabelDirectEXT),
     DECL(alGetPointerDirectEXT),
     DECL(alGetPointervDirectEXT),
+
+    DECL(alListenerivzDirectSOFT),
+    DECL(alListenerfvzDirectSOFT),
+    DECL(alGetListenerivzDirectSOFT),
+    DECL(alGetListenerfvzDirectSOFT),
+
+    DECL(alBufferivzDirectSOFT),
+    DECL(alBufferfvzDirectSOFT),
+    DECL(alGetBufferivzDirectSOFT),
+    DECL(alGetBufferfvzDirectSOFT),
+    DECL(alGetBufferPtrvzDirectSOFT),
+
+    DECL(alSourceivzDirectSOFT),
+    DECL(alSourcefvzDirectSOFT),
+    DECL(alSourcedvzDirectSOFT),
+    DECL(alSourcei64vzDirectSOFT),
+    DECL(alGetSourceivzDirectSOFT),
+    DECL(alGetSourcefvzDirectSOFT),
+    DECL(alGetSourcedvzDirectSOFT),
+    DECL(alGetSourcei64vzDirectSOFT),
+
+    DECL(alGetBooleanvzDirectSOFT),
+    DECL(alGetDoublevzDirectSOFT),
+    DECL(alGetFloatvzDirectSOFT),
+    DECL(alGetIntegervzDirectSOFT),
+    DECL(alGetInteger64vzDirectSOFT),
+    DECL(alGetPointervzDirectSOFT),
+
+    DECL(alEffectivzDirectSOFT),
+    DECL(alEffectfvzDirectSOFT),
+    DECL(alGetEffectivzDirectSOFT),
+    DECL(alGetEffectfvzDirectSOFT),
+
+    DECL(alFilterivzDirectSOFT),
+    DECL(alFilterfvzDirectSOFT),
+    DECL(alGetFilterivzDirectSOFT),
+    DECL(alGetFilterfvzDirectSOFT),
+
+    DECL(alAuxiliaryEffectSlotivzDirectSOFT),
+    DECL(alAuxiliaryEffectSlotfvzDirectSOFT),
+    DECL(alGetAuxiliaryEffectSlotivzDirectSOFT),
+    DECL(alGetAuxiliaryEffectSlotfvzDirectSOFT),
 
     /* Extra functions */
     {.funcName="alsoft_set_log_callback",

@@ -52,97 +52,103 @@ import opthelpers;
 
 namespace {
 
-constexpr std::optional<VMorpherPhenome> PhenomeFromEnum(ALenum val) noexcept
+enum class VMorpherParamI : ALenum {
+    PhonemeA = AL_VOCAL_MORPHER_PHONEMEA,
+    PhonemeACoarseTuning = AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING,
+    PhonemeB = AL_VOCAL_MORPHER_PHONEMEB,
+    PhonemeBCoarseTuning = AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING,
+    Waveform = AL_VOCAL_MORPHER_WAVEFORM,
+};
+enum class VMorpherParamF : ALenum {
+    Rate = AL_VOCAL_MORPHER_RATE,
+};
+
+[[nodiscard]] constexpr
+auto NumValsFromProp(VMorpherParamI const param) noexcept -> unsigned
 {
-#define HANDLE_PHENOME(x) case AL_VOCAL_MORPHER_PHONEME_ ## x:                \
-    return VMorpherPhenome::x
-    switch(val)
+    switch(param)
     {
-    HANDLE_PHENOME(A);
-    HANDLE_PHENOME(E);
-    HANDLE_PHENOME(I);
-    HANDLE_PHENOME(O);
-    HANDLE_PHENOME(U);
-    HANDLE_PHENOME(AA);
-    HANDLE_PHENOME(AE);
-    HANDLE_PHENOME(AH);
-    HANDLE_PHENOME(AO);
-    HANDLE_PHENOME(EH);
-    HANDLE_PHENOME(ER);
-    HANDLE_PHENOME(IH);
-    HANDLE_PHENOME(IY);
-    HANDLE_PHENOME(UH);
-    HANDLE_PHENOME(UW);
-    HANDLE_PHENOME(B);
-    HANDLE_PHENOME(D);
-    HANDLE_PHENOME(F);
-    HANDLE_PHENOME(G);
-    HANDLE_PHENOME(J);
-    HANDLE_PHENOME(K);
-    HANDLE_PHENOME(L);
-    HANDLE_PHENOME(M);
-    HANDLE_PHENOME(N);
-    HANDLE_PHENOME(P);
-    HANDLE_PHENOME(R);
-    HANDLE_PHENOME(S);
-    HANDLE_PHENOME(T);
-    HANDLE_PHENOME(V);
-    HANDLE_PHENOME(Z);
+    case VMorpherParamI::PhonemeA:
+    case VMorpherParamI::PhonemeACoarseTuning:
+    case VMorpherParamI::PhonemeB:
+    case VMorpherParamI::PhonemeBCoarseTuning:
+    case VMorpherParamI::Waveform:
+        return 1;
     }
-    return std::nullopt;
-#undef HANDLE_PHENOME
+    return 0;
 }
-constexpr ALenum EnumFromPhenome(VMorpherPhenome phenome)
+[[nodiscard]] constexpr
+auto NumValsFromProp(VMorpherParamF const param) noexcept -> unsigned
 {
-#define HANDLE_PHENOME(x) case VMorpherPhenome::x: return AL_VOCAL_MORPHER_PHONEME_ ## x
-    switch(phenome)
+    switch(param)
     {
-    HANDLE_PHENOME(A);
-    HANDLE_PHENOME(E);
-    HANDLE_PHENOME(I);
-    HANDLE_PHENOME(O);
-    HANDLE_PHENOME(U);
-    HANDLE_PHENOME(AA);
-    HANDLE_PHENOME(AE);
-    HANDLE_PHENOME(AH);
-    HANDLE_PHENOME(AO);
-    HANDLE_PHENOME(EH);
-    HANDLE_PHENOME(ER);
-    HANDLE_PHENOME(IH);
-    HANDLE_PHENOME(IY);
-    HANDLE_PHENOME(UH);
-    HANDLE_PHENOME(UW);
-    HANDLE_PHENOME(B);
-    HANDLE_PHENOME(D);
-    HANDLE_PHENOME(F);
-    HANDLE_PHENOME(G);
-    HANDLE_PHENOME(J);
-    HANDLE_PHENOME(K);
-    HANDLE_PHENOME(L);
-    HANDLE_PHENOME(M);
-    HANDLE_PHENOME(N);
-    HANDLE_PHENOME(P);
-    HANDLE_PHENOME(R);
-    HANDLE_PHENOME(S);
-    HANDLE_PHENOME(T);
-    HANDLE_PHENOME(V);
-    HANDLE_PHENOME(Z);
+    case VMorpherParamF::Rate: return 1;
     }
-    throw std::runtime_error{al::format("Invalid phenome: {}", al::to_underlying(phenome))};
-#undef HANDLE_PHENOME
+    return 0;
 }
 
-constexpr std::optional<VMorpherWaveform> WaveformFromEmum(ALenum value) noexcept
+[[nodiscard]] constexpr
+auto span_from(auto*const vals, std::optional<std::size_t> const& count, auto const param) noexcept
 {
-    switch(value)
-    {
-    case AL_VOCAL_MORPHER_WAVEFORM_SINUSOID: return VMorpherWaveform::Sinusoid;
-    case AL_VOCAL_MORPHER_WAVEFORM_TRIANGLE: return VMorpherWaveform::Triangle;
-    case AL_VOCAL_MORPHER_WAVEFORM_SAWTOOTH: return VMorpherWaveform::Sawtooth;
-    }
-    return std::nullopt;
+    return std::span{vals, count.value_or(
+        al::assign_result{[param]{ return NumValsFromProp(param); }})};
 }
-constexpr ALenum EnumFromWaveform(VMorpherWaveform type)
+
+template<typename T> [[nodiscard]] constexpr
+auto GetSizeChecker(al::Context& context, ALenum const prop, std::span<T> const values)
+{
+    return [=,&context](std::size_t const expect) -> void
+    {
+        if(values.size() >= expect) [[likely]] return;
+        context.throw_error(AL_INVALID_ENUM, "Property {:#04x} expects {} value{}, got {}",
+            as_unsigned(prop), expect, (expect==1) ? "" : "s", values.size());
+    };
+}
+
+
+[[nodiscard]] constexpr
+auto EnumFromPhoneme(VMorpherPhoneme const phoneme) -> ALenum
+{
+#define HANDLE_PHONEME(x) case VMorpherPhoneme::x: return AL_VOCAL_MORPHER_PHONEME_ ## x
+    switch(phoneme)
+    {
+    HANDLE_PHONEME(A);
+    HANDLE_PHONEME(E);
+    HANDLE_PHONEME(I);
+    HANDLE_PHONEME(O);
+    HANDLE_PHONEME(U);
+    HANDLE_PHONEME(AA);
+    HANDLE_PHONEME(AE);
+    HANDLE_PHONEME(AH);
+    HANDLE_PHONEME(AO);
+    HANDLE_PHONEME(EH);
+    HANDLE_PHONEME(ER);
+    HANDLE_PHONEME(IH);
+    HANDLE_PHONEME(IY);
+    HANDLE_PHONEME(UH);
+    HANDLE_PHONEME(UW);
+    HANDLE_PHONEME(B);
+    HANDLE_PHONEME(D);
+    HANDLE_PHONEME(F);
+    HANDLE_PHONEME(G);
+    HANDLE_PHONEME(J);
+    HANDLE_PHONEME(K);
+    HANDLE_PHONEME(L);
+    HANDLE_PHONEME(M);
+    HANDLE_PHONEME(N);
+    HANDLE_PHONEME(P);
+    HANDLE_PHONEME(R);
+    HANDLE_PHONEME(S);
+    HANDLE_PHONEME(T);
+    HANDLE_PHONEME(V);
+    HANDLE_PHONEME(Z);
+    }
+    throw std::runtime_error{al::format("Invalid phoneme: {}", al::to_underlying(phoneme))};
+#undef HANDLE_PHONEME
+}
+
+[[nodiscard]] constexpr
+auto EnumFromWaveform(VMorpherWaveform const type) -> ALenum
 {
     switch(type)
     {
@@ -156,99 +162,122 @@ constexpr ALenum EnumFromWaveform(VMorpherWaveform type)
 
 } // namespace
 
-void VmorpherEffectHandler::SetParami(al::Context& context, VmorpherProps &props, ALenum param, int val)
+auto VmorpherEffectHandler::SetParam(al::Context& context, VmorpherProps& props,
+    ALenum const param, int const*const vals, std::optional<std::size_t> const count) -> void
 {
-    switch(param)
+    auto const values = span_from(vals, count, VMorpherParamI{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(VMorpherParamI{param})
     {
-    case AL_VOCAL_MORPHER_PHONEMEA:
-        if(auto phenomeopt = PhenomeFromEnum(val))
-            props.PhonemeA = *phenomeopt;
+    case VMorpherParamI::PhonemeA:
+        CheckSize(1);
+        if(auto const phonemeopt = PhonemeFromEnum(values[0]))
+            props.PhonemeA = *phonemeopt;
         else
             context.throw_error(AL_INVALID_VALUE,
-                "Vocal morpher phoneme-a out of range: {:#04x}", as_unsigned(val));
+                "Vocal morpher phoneme-a out of range: {:#04x}", as_unsigned(values[0]));
         return;
 
-    case AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING:
-        if(!(val >= AL_VOCAL_MORPHER_MIN_PHONEMEA_COARSE_TUNING && val <= AL_VOCAL_MORPHER_MAX_PHONEMEA_COARSE_TUNING))
+    case VMorpherParamI::PhonemeACoarseTuning:
+        CheckSize(1);
+        if(!(values[0] >= AL_VOCAL_MORPHER_MIN_PHONEMEA_COARSE_TUNING
+            and values[0] <= AL_VOCAL_MORPHER_MAX_PHONEMEA_COARSE_TUNING))
             context.throw_error(AL_INVALID_VALUE,
                 "Vocal morpher phoneme-a coarse tuning out of range");
-        props.PhonemeACoarseTuning = val;
+        props.PhonemeACoarseTuning = values[0];
         return;
 
-    case AL_VOCAL_MORPHER_PHONEMEB:
-        if(auto phenomeopt = PhenomeFromEnum(val))
-            props.PhonemeB = *phenomeopt;
+    case VMorpherParamI::PhonemeB:
+        CheckSize(1);
+        if(auto const phonemeopt = PhonemeFromEnum(values[0]))
+            props.PhonemeB = *phonemeopt;
         else
             context.throw_error(AL_INVALID_VALUE,
-                "Vocal morpher phoneme-b out of range: {:#04x}", as_unsigned(val));
+                "Vocal morpher phoneme-b out of range: {:#04x}", as_unsigned(values[0]));
         return;
 
-    case AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING:
-        if(!(val >= AL_VOCAL_MORPHER_MIN_PHONEMEB_COARSE_TUNING && val <= AL_VOCAL_MORPHER_MAX_PHONEMEB_COARSE_TUNING))
+    case VMorpherParamI::PhonemeBCoarseTuning:
+        CheckSize(1);
+        if(!(values[0] >= AL_VOCAL_MORPHER_MIN_PHONEMEB_COARSE_TUNING
+            and values[0] <= AL_VOCAL_MORPHER_MAX_PHONEMEB_COARSE_TUNING))
             context.throw_error(AL_INVALID_VALUE,
                 "Vocal morpher phoneme-b coarse tuning out of range");
-        props.PhonemeBCoarseTuning = val;
+        props.PhonemeBCoarseTuning = values[0];
         return;
 
-    case AL_VOCAL_MORPHER_WAVEFORM:
-        if(auto formopt = WaveformFromEmum(val))
+    case VMorpherParamI::Waveform:
+        CheckSize(1);
+        if(auto const formopt = VMorpherWaveformFromEmum(values[0]))
             props.Waveform = *formopt;
         else
             context.throw_error(AL_INVALID_VALUE, "Vocal morpher waveform out of range: {:#04x}",
-                as_unsigned(val));
+                as_unsigned(values[0]));
         return;
     }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher integer property {:#04x}",
+    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher effect integer property {:#04x}",
         as_unsigned(param));
 }
-void VmorpherEffectHandler::SetParamiv(al::Context& context, VmorpherProps &props, ALenum param, const int *vals)
-{ SetParami(context, props, param, *vals); }
-void VmorpherEffectHandler::SetParamf(al::Context& context, VmorpherProps &props, ALenum param, float val)
+auto VmorpherEffectHandler::SetParam(al::Context& context, VmorpherProps& props,
+    ALenum const param, float const*const vals, std::optional<std::size_t> const count) -> void
 {
-    switch(param)
+    auto const values = span_from(vals, count, VMorpherParamF{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(VMorpherParamF{param})
     {
-    case AL_VOCAL_MORPHER_RATE:
-        if(!(val >= AL_VOCAL_MORPHER_MIN_RATE && val <= AL_VOCAL_MORPHER_MAX_RATE))
+    case VMorpherParamF::Rate:
+        CheckSize(1);
+        if(!(values[0] >= AL_VOCAL_MORPHER_MIN_RATE and values[0] <= AL_VOCAL_MORPHER_MAX_RATE))
             context.throw_error(AL_INVALID_VALUE, "Vocal morpher rate out of range");
-        props.Rate = val;
+        props.Rate = values[0];
+        return;
+}
+    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher effect float property {:#04x}",
+        as_unsigned(param));
+}
+
+auto VmorpherEffectHandler::GetParam(al::Context& context, VmorpherProps const& props,
+    ALenum const param, int*const vals, std::optional<std::size_t> const count) -> void
+{
+    auto const values = span_from(vals, count, VMorpherParamI{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(VMorpherParamI{param})
+    {
+    case VMorpherParamI::PhonemeA:
+        CheckSize(1);
+        values[0] = EnumFromPhoneme(props.PhonemeA);
+        return;
+    case VMorpherParamI::PhonemeACoarseTuning:
+        CheckSize(1);
+        values[0] = props.PhonemeACoarseTuning;
+        return;
+    case VMorpherParamI::PhonemeB:
+        CheckSize(1);
+        values[0] = EnumFromPhoneme(props.PhonemeB);
+        return;
+    case VMorpherParamI::PhonemeBCoarseTuning:
+        CheckSize(1);
+        values[0] = props.PhonemeBCoarseTuning;
+        return;
+    case VMorpherParamI::Waveform:
+        CheckSize(1);
+        values[0] = EnumFromWaveform(props.Waveform);
         return;
     }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher float property {:#04x}",
+    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher effect integer property {:#04x}",
         as_unsigned(param));
 }
-void VmorpherEffectHandler::SetParamfv(al::Context& context, VmorpherProps &props, ALenum param, const float *vals)
-{ SetParamf(context, props, param, *vals); }
-
-void VmorpherEffectHandler::GetParami(al::Context& context, const VmorpherProps &props, ALenum param, int* val)
+auto VmorpherEffectHandler::GetParam(al::Context& context, VmorpherProps const& props,
+    ALenum const param, float*const vals, std::optional<std::size_t> const count) -> void
 {
-    switch(param)
+    auto const values = span_from(vals, count, VMorpherParamF{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(VMorpherParamF{param})
     {
-    case AL_VOCAL_MORPHER_PHONEMEA: *val = EnumFromPhenome(props.PhonemeA); return;
-    case AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING: *val = props.PhonemeACoarseTuning; return;
-    case AL_VOCAL_MORPHER_PHONEMEB: *val = EnumFromPhenome(props.PhonemeB); return;
-    case AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING: *val = props.PhonemeBCoarseTuning; return;
-    case AL_VOCAL_MORPHER_WAVEFORM: *val = EnumFromWaveform(props.Waveform); return;
+    case VMorpherParamF::Rate: CheckSize(1); values[0] = props.Rate; return;
     }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher integer property {:#04x}",
+    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher effect float property {:#04x}",
         as_unsigned(param));
 }
-void VmorpherEffectHandler::GetParamiv(al::Context& context, const VmorpherProps &props, ALenum param, int *vals)
-{ GetParami(context, props, param, vals); }
-void VmorpherEffectHandler::GetParamf(al::Context& context, const VmorpherProps &props, ALenum param, float *val)
-{
-    switch(param)
-    {
-    case AL_VOCAL_MORPHER_RATE: *val = props.Rate; return;
-    }
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid vocal morpher float property {:#04x}",
-        as_unsigned(param));
-}
-void VmorpherEffectHandler::GetParamfv(al::Context& context, const VmorpherProps &props, ALenum param, float *vals)
-{ GetParamf(context, props, param, vals); }
 
 
 #if ALSOFT_EAX
@@ -353,43 +382,43 @@ auto EaxVocalMorpherCommitter::commit(const EAXVOCALMORPHERPROPERTIES &props) co
 
     static constexpr auto get_phoneme = [](eax_ulong const phoneme) noexcept
     {
-#define HANDLE_PHENOME(x) case EAX_VOCALMORPHER_PHONEME_##x: return VMorpherPhenome::x
+#define HANDLE_PHONEME(x) case EAX_VOCALMORPHER_PHONEME_##x: return VMorpherPhoneme::x
         switch(phoneme)
         {
-        HANDLE_PHENOME(A);
-        HANDLE_PHENOME(E);
-        HANDLE_PHENOME(I);
-        HANDLE_PHENOME(O);
-        HANDLE_PHENOME(U);
-        HANDLE_PHENOME(AA);
-        HANDLE_PHENOME(AE);
-        HANDLE_PHENOME(AH);
-        HANDLE_PHENOME(AO);
-        HANDLE_PHENOME(EH);
-        HANDLE_PHENOME(ER);
-        HANDLE_PHENOME(IH);
-        HANDLE_PHENOME(IY);
-        HANDLE_PHENOME(UH);
-        HANDLE_PHENOME(UW);
-        HANDLE_PHENOME(B);
-        HANDLE_PHENOME(D);
-        HANDLE_PHENOME(F);
-        HANDLE_PHENOME(G);
-        HANDLE_PHENOME(J);
-        HANDLE_PHENOME(K);
-        HANDLE_PHENOME(L);
-        HANDLE_PHENOME(M);
-        HANDLE_PHENOME(N);
-        HANDLE_PHENOME(P);
-        HANDLE_PHENOME(R);
-        HANDLE_PHENOME(S);
-        HANDLE_PHENOME(T);
-        HANDLE_PHENOME(V);
-        HANDLE_PHENOME(Z);
+        HANDLE_PHONEME(A);
+        HANDLE_PHONEME(E);
+        HANDLE_PHONEME(I);
+        HANDLE_PHONEME(O);
+        HANDLE_PHONEME(U);
+        HANDLE_PHONEME(AA);
+        HANDLE_PHONEME(AE);
+        HANDLE_PHONEME(AH);
+        HANDLE_PHONEME(AO);
+        HANDLE_PHONEME(EH);
+        HANDLE_PHONEME(ER);
+        HANDLE_PHONEME(IH);
+        HANDLE_PHONEME(IY);
+        HANDLE_PHONEME(UH);
+        HANDLE_PHONEME(UW);
+        HANDLE_PHONEME(B);
+        HANDLE_PHONEME(D);
+        HANDLE_PHONEME(F);
+        HANDLE_PHONEME(G);
+        HANDLE_PHONEME(J);
+        HANDLE_PHONEME(K);
+        HANDLE_PHONEME(L);
+        HANDLE_PHONEME(M);
+        HANDLE_PHONEME(N);
+        HANDLE_PHONEME(P);
+        HANDLE_PHONEME(R);
+        HANDLE_PHONEME(S);
+        HANDLE_PHONEME(T);
+        HANDLE_PHONEME(V);
+        HANDLE_PHONEME(Z);
         default: break;
         }
-        return VMorpherPhenome::A;
-#undef HANDLE_PHENOME
+        return VMorpherPhoneme::A;
+#undef HANDLE_PHONEME
     };
     static constexpr auto get_waveform = [](eax_ulong const form) noexcept
     {

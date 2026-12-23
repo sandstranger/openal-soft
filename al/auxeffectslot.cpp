@@ -105,6 +105,52 @@ namespace {
 
 using SubListAllocator = al::allocator<std::array<al::EffectSlot,64>>;
 
+
+enum class EffectSlotParamI : ALenum {
+    Effect = AL_EFFECTSLOT_EFFECT,
+    AuxiliarySendAuto = AL_EFFECTSLOT_AUXILIARY_SEND_AUTO,
+    TargetSOFT = AL_EFFECTSLOT_TARGET_SOFT,
+    Buffer = AL_BUFFER,
+};
+enum class EffectSlotParamF : ALenum {
+    Gain = AL_EFFECTSLOT_GAIN,
+};
+
+[[nodiscard]] constexpr
+auto NumValsFromProp(EffectSlotParamI const param) noexcept -> unsigned
+{
+    switch(param)
+    {
+    case EffectSlotParamI::Effect:
+    case EffectSlotParamI::AuxiliarySendAuto:
+    case EffectSlotParamI::TargetSOFT:
+    case EffectSlotParamI::Buffer:
+        return 1;
+    }
+    return 0;
+}
+[[nodiscard]] constexpr
+auto NumValsFromProp(EffectSlotParamF const param) noexcept -> unsigned
+{
+    switch(param)
+    {
+    case EffectSlotParamF::Gain: return 1;
+    }
+    return 0;
+}
+
+template<typename T> [[nodiscard]] constexpr
+auto GetSizeChecker(al::Context& context, ALenum const prop, std::span<T> const values)
+{
+    return [=,&context](std::size_t const expect) -> void
+    {
+        if(values.size() >= expect) [[likely]] return;
+        context.throw_error(AL_INVALID_ENUM, "Property {:#04x} expects {} value{}, got {}",
+            as_unsigned(prop), expect, (expect==1) ? "" : "s", values.size());
+    };
+}
+
+
 [[nodiscard]]
 auto getFactoryByType(EffectSlotType const type) -> EffectStateFactory&
 {
@@ -322,7 +368,7 @@ catch(...) {
 auto AllocEffectSlot(al::Context& context) -> gsl::not_null<al::EffectSlot*>
 {
     auto const sublist = std::ranges::find_if(context.mEffectSlotList,
-        [](EffectSlotSubList const &slist) { return slist.mFreeMask != 0; });
+        [](EffectSlotSubList const& slist) { return slist.mFreeMask != 0; });
     auto const lidx = gsl::narrow_cast<ALuint>(std::distance(context.mEffectSlotList.begin(),
         sublist));
     auto const slidx = as_unsigned(std::countr_zero(sublist->mFreeMask));
@@ -412,7 +458,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -461,7 +507,7 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -474,25 +520,29 @@ auto alIsAuxiliaryEffectSlot_(al::Context& context, ALuint const effectslot) noe
 }
 
 
-void alAuxiliaryEffectSloti_(al::Context& context, ALuint const effectslot, ALenum const param,
-    ALint const value) noexcept
+void alAuxiliaryEffectSlotivzSOFT_(al::Context& context, ALuint const effectslot,
+    ALenum const param, ALint const*const valptr, std::size_t const count) noexcept
 try {
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     const auto proplock = std::lock_guard{context.mPropLock};
     const auto slotlock = std::lock_guard{context.mEffectSlotLock};
 
     auto& slot = LookupEffectSlot(context, effectslot);
     auto targetref = al::intrusive_ptr<al::EffectSlot>{};
-    switch(param)
+    switch(EffectSlotParamI{param})
     {
-    case AL_EFFECTSLOT_EFFECT:
+    case EffectSlotParamI::Effect:
         {
+            CheckSize(1);
             auto& device = *context.mALDevice;
             const auto effectlock = std::lock_guard{device.EffectLock};
-            if(value == 0)
+            if(values[0] == 0)
                 slot.initEffect(0, AL_EFFECT_NULL, EffectProps{}, context);
             else
             {
-                auto const& effect = LookupEffect(context, as_unsigned(value));
+                auto const& effect = LookupEffect(context, as_unsigned(values[0]));
                 slot.initEffect(effect.mId, effect.mType, effect.mProps, context);
             }
         }
@@ -509,24 +559,26 @@ try {
         UpdateProps(slot, context);
         return;
 
-    case AL_EFFECTSLOT_AUXILIARY_SEND_AUTO:
-        if(!(value == AL_TRUE || value == AL_FALSE))
+    case EffectSlotParamI::AuxiliarySendAuto:
+        CheckSize(1);
+        if(!(values[0] == AL_TRUE or values[0] == AL_FALSE))
             context.throw_error(AL_INVALID_VALUE, "Effect slot auxiliary send auto out of range");
-        if(!(slot.mAuxSendAuto == !!value)) [[likely]]
+        if(!(slot.mAuxSendAuto == !!values[0])) [[likely]]
         {
-            slot.mAuxSendAuto = !!value;
+            slot.mAuxSendAuto = !!values[0];
             UpdateProps(slot, context);
         }
         return;
 
-    case AL_EFFECTSLOT_TARGET_SOFT:
-        if(value != 0)
+    case EffectSlotParamI::TargetSOFT:
+        CheckSize(1);
+        if(values[0] != 0)
         {
-            auto& target = LookupEffectSlot(context, as_unsigned(value));
+            auto& target = LookupEffectSlot(context, as_unsigned(values[0]));
             if(slot.mTarget.get() == &target)
                 return;
 
-            auto const *checker = &target;
+            auto const* checker = &target;
             while(checker)
             {
                 if(checker == &slot)
@@ -556,13 +608,14 @@ try {
         }
         return;
 
-    case AL_BUFFER:
+    case EffectSlotParamI::Buffer:
+        CheckSize(1);
         if(auto const *const buffer = slot.mBuffer.get())
         {
-            if(buffer->mId == as_unsigned(value))
+            if(buffer->mId == as_unsigned(values[0]))
                 return;
         }
-        else if(value == 0)
+        else if(values[0] == 0)
             return;
 
         if(slot.mState == SlotState::Playing)
@@ -572,9 +625,9 @@ try {
             auto& device = *context.mALDevice;
             auto bufferlock = std::unique_lock{device.BufferLock};
             auto buffer = al::intrusive_ptr<al::Buffer>{};
-            if(value)
+            if(values[0])
             {
-                auto& buf = LookupBuffer(context, as_unsigned(value));
+                auto& buf = LookupBuffer(context, as_unsigned(values[0]));
                 if(buf.mCallback)
                     context.throw_error(AL_INVALID_OPERATION,
                         "Callback buffer not valid for effects");
@@ -603,9 +656,9 @@ try {
         {
             auto& device = *context.mALDevice;
             auto bufferlock = std::unique_lock{device.BufferLock};
-            if(value)
+            if(values[0])
             {
-                auto& buffer = LookupBuffer(context, as_unsigned(value));
+                auto& buffer = LookupBuffer(context, as_unsigned(values[0]));
                 if(buffer.mCallback)
                     context.throw_error(AL_INVALID_OPERATION,
                         "Callback buffer not valid for effects");
@@ -629,50 +682,51 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alAuxiliaryEffectSlotiv_(al::Context& context, ALuint effectslot, ALenum param,
-    const ALint *values) noexcept
+void alAuxiliaryEffectSloti_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALint const value) noexcept
+{
+    alAuxiliaryEffectSlotivzSOFT_(context, effectslot, param, &value, 1);
+}
+
+void alAuxiliaryEffectSlotiv_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALint const*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_EFFECTSLOT_EFFECT:
-    case AL_EFFECTSLOT_AUXILIARY_SEND_AUTO:
-    case AL_EFFECTSLOT_TARGET_SOFT:
-    case AL_BUFFER:
-        alAuxiliaryEffectSloti_(context, effectslot, param, *values);
-        return;
-    }
-
-    const auto slotlock [[maybe_unused]] = std::lock_guard{context.mEffectSlotLock};
-    std::ignore = LookupEffectSlot(context, effectslot);
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid effect slot integer-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(EffectSlotParamI{param}); count > 0)
+        alAuxiliaryEffectSlotivzSOFT_(context, effectslot, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid effect slot integer property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alAuxiliaryEffectSlotf_(al::Context& context, ALuint effectslot, ALenum param, ALfloat value)
-    noexcept
+
+void alAuxiliaryEffectSlotfvzSOFT_(al::Context& context, ALuint const effectslot,
+    ALenum const param, ALfloat const*const valptr, std::size_t const count) noexcept
 try {
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     const auto proplock = std::lock_guard{context.mPropLock};
     const auto slotlock = std::lock_guard{context.mEffectSlotLock};
 
     auto& slot = LookupEffectSlot(context, effectslot);
-    switch(param)
+    switch(EffectSlotParamF{param})
     {
-    case AL_EFFECTSLOT_GAIN:
-        if(!(value >= 0.0f && value <= 1.0f))
-            context.throw_error(AL_INVALID_VALUE, "Effect slot gain {} out of range", value);
-        if(!(slot.mGain == value)) [[likely]]
+    case EffectSlotParamF::Gain:
+        CheckSize(1);
+        if(!(values[0] >= 0.0f and values[0] <= 1.0f))
+            context.throw_error(AL_INVALID_VALUE, "Effect slot gain {} out of range", values[0]);
+        if(!(slot.mGain == values[0])) [[likely]]
         {
-            slot.mGain = value;
+            slot.mGain = values[0];
             UpdateProps(slot, context);
         }
         return;
@@ -683,61 +737,67 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alAuxiliaryEffectSlotfv_(al::Context& context, ALuint effectslot, ALenum param,
-    const ALfloat *values) noexcept
+void alAuxiliaryEffectSlotf_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALfloat const value) noexcept
+{
+    alAuxiliaryEffectSlotfvzSOFT_(context, effectslot, param, &value, 1);
+}
+
+void alAuxiliaryEffectSlotfv_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALfloat const*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_EFFECTSLOT_GAIN:
-        alAuxiliaryEffectSlotf_(context, effectslot, param, *values);
-        return;
-    }
-
-    const auto slotlock [[maybe_unused]] = std::lock_guard{context.mEffectSlotLock};
-    std::ignore = LookupEffectSlot(context, effectslot);
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid effect slot float-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(EffectSlotParamF{param}); count > 0)
+        alAuxiliaryEffectSlotfvzSOFT_(context, effectslot, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid effect slot float property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
 
-void alGetAuxiliaryEffectSloti_(al::Context& context, ALuint effectslot, ALenum param,
-    ALint *value) noexcept
+void alGetAuxiliaryEffectSlotivzSOFT_(al::Context& context, ALuint const effectslot,
+    ALenum const param, ALint*const valptr, std::size_t const count) noexcept
 try {
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
+
     const auto slotlock = std::lock_guard{context.mEffectSlotLock};
+    auto const& slot = LookupEffectSlot(context, effectslot);
 
-    auto& slot = LookupEffectSlot(context, effectslot);
-    switch(param)
+    switch(EffectSlotParamI{param})
     {
-    case AL_EFFECTSLOT_EFFECT:
-        *value = as_signed(slot.mEffectId);
+    case EffectSlotParamI::Effect:
+        CheckSize(1);
+        values[0] = as_signed(slot.mEffectId);
         return;
 
-    case AL_EFFECTSLOT_AUXILIARY_SEND_AUTO:
-        *value = slot.mAuxSendAuto ? AL_TRUE : AL_FALSE;
+    case EffectSlotParamI::AuxiliarySendAuto:
+        CheckSize(1);
+        values[0] = slot.mAuxSendAuto ? AL_TRUE : AL_FALSE;
         return;
 
-    case AL_EFFECTSLOT_TARGET_SOFT:
-        if(auto *target = slot.mTarget.get())
-            *value = as_signed(target->mId);
+    case EffectSlotParamI::TargetSOFT:
+        CheckSize(1);
+        if(auto const*const target = slot.mTarget.get())
+            values[0] = as_signed(target->mId);
         else
-            *value = 0;
+            values[0] = 0;
         return;
 
-    case AL_BUFFER:
-        if(auto *buffer = slot.mBuffer.get())
-            *value = as_signed(buffer->mId);
+    case EffectSlotParamI::Buffer:
+        CheckSize(1);
+        if(auto const*const buffer = slot.mBuffer.get())
+            values[0] = as_signed(buffer->mId);
         else
-            *value = 0;
+            values[0] = 0;
         return;
     }
 
@@ -746,44 +806,43 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetAuxiliaryEffectSlotiv_(al::Context& context, ALuint effectslot, ALenum param,
-    ALint *values) noexcept
+void alGetAuxiliaryEffectSloti_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALint*const value) noexcept
+{
+    alGetAuxiliaryEffectSlotivzSOFT_(context, effectslot, param, value, 1);
+}
+
+void alGetAuxiliaryEffectSlotiv_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALint*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_EFFECTSLOT_EFFECT:
-    case AL_EFFECTSLOT_AUXILIARY_SEND_AUTO:
-    case AL_EFFECTSLOT_TARGET_SOFT:
-    case AL_BUFFER:
-        alGetAuxiliaryEffectSloti_(context, effectslot, param, values);
-        return;
-    }
-
-    const auto slotlock [[maybe_unused]] = std::lock_guard{context.mEffectSlotLock};
-    std::ignore = LookupEffectSlot(context, effectslot);
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid effect slot integer-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(EffectSlotParamI{param}); count > 0)
+        alGetAuxiliaryEffectSlotivzSOFT_(context, effectslot, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid effect slot integer property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetAuxiliaryEffectSlotf_(al::Context& context, ALuint effectslot, ALenum param,
-    ALfloat *value) noexcept
+void alGetAuxiliaryEffectSlotfvzSOFT_(al::Context& context, ALuint const effectslot,
+    ALenum const param, ALfloat*const valptr, std::size_t const count) noexcept
 try {
-    const auto slotlock = std::lock_guard{context.mEffectSlotLock};
+    auto const values = std::span{valptr, count};
+    auto const CheckSize = GetSizeChecker(context, param, values);
 
-    auto& slot = LookupEffectSlot(context, effectslot);
-    switch(param)
+    auto const slotlock = std::lock_guard{context.mEffectSlotLock};
+    auto const& slot = LookupEffectSlot(context, effectslot);
+
+    switch(EffectSlotParamF{param})
     {
-    case AL_EFFECTSLOT_GAIN: *value = slot.mGain; return;
+    case EffectSlotParamF::Gain: CheckSize(1); values[0] = slot.mGain; return;
     }
 
     context.throw_error(AL_INVALID_ENUM, "Invalid effect slot float property {:#04x}",
@@ -791,29 +850,28 @@ try {
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
-void alGetAuxiliaryEffectSlotfv_(al::Context& context, ALuint effectslot, ALenum param,
-    ALfloat *values) noexcept
+void alGetAuxiliaryEffectSlotf_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALfloat*const value) noexcept
+{
+    alGetAuxiliaryEffectSlotfvzSOFT_(context, effectslot, param, value, 1);
+}
+
+void alGetAuxiliaryEffectSlotfv_(al::Context& context, ALuint const effectslot, ALenum const param,
+    ALfloat*const values) noexcept
 try {
-    switch(param)
-    {
-    case AL_EFFECTSLOT_GAIN:
-        alGetAuxiliaryEffectSlotf_(context, effectslot, param, values);
-        return;
-    }
-
-    const auto slotlock [[maybe_unused]] = std::lock_guard{context.mEffectSlotLock};
-    std::ignore = LookupEffectSlot(context, effectslot);
-
-    context.throw_error(AL_INVALID_ENUM, "Invalid effect slot float-vector property {:#04x}",
-        as_unsigned(param));
+    if(auto const count = NumValsFromProp(EffectSlotParamF{param}); count > 0)
+        alGetAuxiliaryEffectSlotfvzSOFT_(context, effectslot, param, values, count);
+    else
+        context.throw_error(AL_INVALID_ENUM, "Invalid effect slot float property {:#04x}",
+            as_unsigned(param));
 }
 catch(al::base_exception&) {
 }
-catch(std::exception &e) {
+catch(std::exception& e) {
     ERR("Caught exception: {}", e.what());
 }
 
@@ -832,6 +890,11 @@ DECL_FUNC(AL_API, void, alGetAuxiliaryEffectSloti, ALuint,effectslot, ALenum,par
 DECL_FUNC(AL_API, void, alGetAuxiliaryEffectSlotiv, ALuint,effectslot, ALenum,param, ALint*,values)
 DECL_FUNC(AL_API, void, alGetAuxiliaryEffectSlotf, ALuint,effectslot, ALenum,param, ALfloat*,value)
 DECL_FUNC(AL_API, void, alGetAuxiliaryEffectSlotfv, ALuint,effectslot, ALenum,param, ALfloat*,values)
+
+DECL_FUNCEXT(FORCE_ALIGN, void, alAuxiliaryEffectSlotivz,SOFT, ALuint,effectslot, ALenum,param, ALint const*,values, std::size_t,count)
+DECL_FUNCEXT(FORCE_ALIGN, void, alAuxiliaryEffectSlotfvz,SOFT, ALuint,effectslot, ALenum,param, ALfloat const*,values, std::size_t,count)
+DECL_FUNCEXT(FORCE_ALIGN, void, alGetAuxiliaryEffectSlotivz,SOFT, ALuint,effectslot, ALenum,param, ALint*,values, std::size_t,count)
+DECL_FUNCEXT(FORCE_ALIGN, void, alGetAuxiliaryEffectSlotfvz,SOFT, ALuint,effectslot, ALenum,param, ALfloat*,values, std::size_t,count)
 
 
 al::EffectSlot::EffectSlot(al::Context& context) : mSlot{&context.getEffectSlot()}

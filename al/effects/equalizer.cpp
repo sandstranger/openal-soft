@@ -28,6 +28,7 @@ import alc.context;
 import core.effects.base;
 import gsl;
 import numeric;
+import opthelpers;
 
 #else
 
@@ -42,109 +43,179 @@ import numeric;
 #include "core/effects/base.hpp"
 #include "gsl/gsl"
 #include "numeric.hpp"
+#include "opthelpers.hpp"
 #endif
 
 
-void EqualizerEffectHandler::SetParami(al::Context& context, EqualizerProps&, ALenum param, int)
-{ context.throw_error(AL_INVALID_ENUM, "Invalid equalizer integer property {:#04x}", as_unsigned(param)); }
-void EqualizerEffectHandler::SetParamiv(al::Context& context, EqualizerProps&, ALenum param, const int*)
-{ context.throw_error(AL_INVALID_ENUM, "Invalid equalizer integer-vector property {:#04x}", as_unsigned(param)); }
-void EqualizerEffectHandler::SetParamf(al::Context& context, EqualizerProps &props, ALenum param, float val)
-{
-    switch(param)
+namespace {
+    enum class EqualizerParamF : ALenum {
+        LowGain = AL_EQUALIZER_LOW_GAIN,
+        LowCutoff = AL_EQUALIZER_LOW_CUTOFF,
+        Mid1Gain = AL_EQUALIZER_MID1_GAIN,
+        Mid1Center = AL_EQUALIZER_MID1_CENTER,
+        Mid1Width = AL_EQUALIZER_MID1_WIDTH,
+        Mid2Gain = AL_EQUALIZER_MID2_GAIN,
+        Mid2Center = AL_EQUALIZER_MID2_CENTER,
+        Mid2Width = AL_EQUALIZER_MID2_WIDTH,
+        HighGain = AL_EQUALIZER_HIGH_GAIN,
+        HighCutoff = AL_EQUALIZER_HIGH_CUTOFF,
+    };
+
+    [[nodiscard]] constexpr
+    auto NumValsFromProp(EqualizerParamF const param) noexcept -> unsigned
     {
-    case AL_EQUALIZER_LOW_GAIN:
-        if(!(val >= AL_EQUALIZER_MIN_LOW_GAIN && val <= AL_EQUALIZER_MAX_LOW_GAIN))
+        switch(param)
+        {
+        case EqualizerParamF::LowGain:
+        case EqualizerParamF::LowCutoff:
+        case EqualizerParamF::Mid1Gain:
+        case EqualizerParamF::Mid1Center:
+        case EqualizerParamF::Mid1Width:
+        case EqualizerParamF::Mid2Gain:
+        case EqualizerParamF::Mid2Center:
+        case EqualizerParamF::Mid2Width:
+        case EqualizerParamF::HighGain:
+        case EqualizerParamF::HighCutoff:
+            return 1;
+        }
+        return 0;
+    }
+
+    [[nodiscard]] constexpr
+    auto span_from(auto*const vals, std::optional<std::size_t> const& count, auto const param)
+        noexcept
+    {
+        return std::span{vals, count.value_or(
+            al::assign_result{[param]{ return NumValsFromProp(param); }})};
+    }
+
+    template<typename T> [[nodiscard]] constexpr
+    auto GetSizeChecker(al::Context& context, ALenum const prop, std::span<T> const values)
+    {
+        return [=,&context](std::size_t const expect) -> void
+        {
+            if(values.size() >= expect) [[likely]] return;
+            context.throw_error(AL_INVALID_ENUM, "Property {:#04x} expects {} value{}, got {}",
+                as_unsigned(prop), expect, (expect==1) ? "" : "s", values.size());
+        };
+    }
+
+}
+
+void EqualizerEffectHandler::SetParam(al::Context& context, EqualizerProps&, ALenum const param, int const*, std::optional<std::size_t>)
+{ context.throw_error(AL_INVALID_ENUM, "Invalid equalizer integer property {:#04x}", as_unsigned(param)); }
+void EqualizerEffectHandler::SetParam(al::Context& context, EqualizerProps& props,
+    ALenum const param, float const*const vals, std::optional<std::size_t> const count)
+{
+    auto const values = span_from(vals, count, EqualizerParamF{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(EqualizerParamF{param})
+    {
+    case EqualizerParamF::LowGain:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_LOW_GAIN and values[0] <= AL_EQUALIZER_MAX_LOW_GAIN))
             context.throw_error(AL_INVALID_VALUE, "Equalizer low-band gain out of range");
-        props.LowGain = val;
+        props.LowGain = values[0];
         return;
 
-    case AL_EQUALIZER_LOW_CUTOFF:
-        if(!(val >= AL_EQUALIZER_MIN_LOW_CUTOFF && val <= AL_EQUALIZER_MAX_LOW_CUTOFF))
+    case EqualizerParamF::LowCutoff:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_LOW_CUTOFF
+            and values[0] <= AL_EQUALIZER_MAX_LOW_CUTOFF))
             context.throw_error(AL_INVALID_VALUE, "Equalizer low-band cutoff out of range");
-        props.LowCutoff = val;
+        props.LowCutoff = values[0];
         return;
 
-    case AL_EQUALIZER_MID1_GAIN:
-        if(!(val >= AL_EQUALIZER_MIN_MID1_GAIN && val <= AL_EQUALIZER_MAX_MID1_GAIN))
+    case EqualizerParamF::Mid1Gain:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID1_GAIN and values[0] <= AL_EQUALIZER_MAX_MID1_GAIN))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid1-band gain out of range");
-        props.Mid1Gain = val;
+        props.Mid1Gain = values[0];
         return;
 
-    case AL_EQUALIZER_MID1_CENTER:
-        if(!(val >= AL_EQUALIZER_MIN_MID1_CENTER && val <= AL_EQUALIZER_MAX_MID1_CENTER))
+    case EqualizerParamF::Mid1Center:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID1_CENTER
+            and values[0] <= AL_EQUALIZER_MAX_MID1_CENTER))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid1-band center out of range");
-        props.Mid1Center = val;
+        props.Mid1Center = values[0];
         return;
 
-    case AL_EQUALIZER_MID1_WIDTH:
-        if(!(val >= AL_EQUALIZER_MIN_MID1_WIDTH && val <= AL_EQUALIZER_MAX_MID1_WIDTH))
+    case EqualizerParamF::Mid1Width:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID1_WIDTH
+            and values[0] <= AL_EQUALIZER_MAX_MID1_WIDTH))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid1-band width out of range");
-        props.Mid1Width = val;
+        props.Mid1Width = values[0];
         return;
 
-    case AL_EQUALIZER_MID2_GAIN:
-        if(!(val >= AL_EQUALIZER_MIN_MID2_GAIN && val <= AL_EQUALIZER_MAX_MID2_GAIN))
+    case EqualizerParamF::Mid2Gain:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID2_GAIN and values[0] <= AL_EQUALIZER_MAX_MID2_GAIN))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid2-band gain out of range");
-        props.Mid2Gain = val;
+        props.Mid2Gain = values[0];
         return;
 
-    case AL_EQUALIZER_MID2_CENTER:
-        if(!(val >= AL_EQUALIZER_MIN_MID2_CENTER && val <= AL_EQUALIZER_MAX_MID2_CENTER))
+    case EqualizerParamF::Mid2Center:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID2_CENTER
+            and values[0] <= AL_EQUALIZER_MAX_MID2_CENTER))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid2-band center out of range");
-        props.Mid2Center = val;
+        props.Mid2Center = values[0];
         return;
 
-    case AL_EQUALIZER_MID2_WIDTH:
-        if(!(val >= AL_EQUALIZER_MIN_MID2_WIDTH && val <= AL_EQUALIZER_MAX_MID2_WIDTH))
+    case EqualizerParamF::Mid2Width:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_MID2_WIDTH
+            and values[0] <= AL_EQUALIZER_MAX_MID2_WIDTH))
             context.throw_error(AL_INVALID_VALUE, "Equalizer mid2-band width out of range");
-        props.Mid2Width = val;
+        props.Mid2Width = values[0];
         return;
 
-    case AL_EQUALIZER_HIGH_GAIN:
-        if(!(val >= AL_EQUALIZER_MIN_HIGH_GAIN && val <= AL_EQUALIZER_MAX_HIGH_GAIN))
+    case EqualizerParamF::HighGain:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_HIGH_GAIN and values[0] <= AL_EQUALIZER_MAX_HIGH_GAIN))
             context.throw_error(AL_INVALID_VALUE, "Equalizer high-band gain out of range");
-        props.HighGain = val;
+        props.HighGain = values[0];
         return;
 
-    case AL_EQUALIZER_HIGH_CUTOFF:
-        if(!(val >= AL_EQUALIZER_MIN_HIGH_CUTOFF && val <= AL_EQUALIZER_MAX_HIGH_CUTOFF))
+    case EqualizerParamF::HighCutoff:
+        CheckSize(1);
+        if(!(values[0] >= AL_EQUALIZER_MIN_HIGH_CUTOFF
+            and values[0] <= AL_EQUALIZER_MAX_HIGH_CUTOFF))
             context.throw_error(AL_INVALID_VALUE, "Equalizer high-band cutoff out of range");
-        props.HighCutoff = val;
+        props.HighCutoff = values[0];
         return;
     }
 
     context.throw_error(AL_INVALID_ENUM, "Invalid equalizer float property {:#04x}",
         as_unsigned(param));
 }
-void EqualizerEffectHandler::SetParamfv(al::Context& context, EqualizerProps &props, ALenum param, const float *vals)
-{ SetParamf(context, props, param, *vals); }
 
-void EqualizerEffectHandler::GetParami(al::Context& context, const EqualizerProps&, ALenum param, int*)
+void EqualizerEffectHandler::GetParam(al::Context& context, EqualizerProps const&, ALenum const param, int*, std::optional<std::size_t>)
 { context.throw_error(AL_INVALID_ENUM, "Invalid equalizer integer property {:#04x}", as_unsigned(param)); }
-void EqualizerEffectHandler::GetParamiv(al::Context& context, const EqualizerProps&, ALenum param, int*)
-{ context.throw_error(AL_INVALID_ENUM, "Invalid equalizer integer-vector property {:#04x}", as_unsigned(param)); }
-void EqualizerEffectHandler::GetParamf(al::Context& context, const EqualizerProps &props, ALenum param, float *val)
+void EqualizerEffectHandler::GetParam(al::Context& context, EqualizerProps const& props,
+    ALenum const param, float*const vals, std::optional<std::size_t> const count)
 {
-    switch(param)
+    auto const values = span_from(vals, count, EqualizerParamF{param});
+    auto CheckSize = GetSizeChecker(context, param, values);
+    switch(EqualizerParamF{param})
     {
-    case AL_EQUALIZER_LOW_GAIN: *val = props.LowGain; return;
-    case AL_EQUALIZER_LOW_CUTOFF: *val = props.LowCutoff; return;
-    case AL_EQUALIZER_MID1_GAIN: *val = props.Mid1Gain; return;
-    case AL_EQUALIZER_MID1_CENTER: *val = props.Mid1Center; return;
-    case AL_EQUALIZER_MID1_WIDTH: *val = props.Mid1Width; return;
-    case AL_EQUALIZER_MID2_GAIN: *val = props.Mid2Gain; return;
-    case AL_EQUALIZER_MID2_CENTER: *val = props.Mid2Center; return;
-    case AL_EQUALIZER_MID2_WIDTH: *val = props.Mid2Width; return;
-    case AL_EQUALIZER_HIGH_GAIN: *val = props.HighGain; return;
-    case AL_EQUALIZER_HIGH_CUTOFF: *val = props.HighCutoff; return;
+    case EqualizerParamF::LowGain: CheckSize(1); values[0] = props.LowGain; return;
+    case EqualizerParamF::LowCutoff: CheckSize(1); values[0] = props.LowCutoff; return;
+    case EqualizerParamF::Mid1Gain: CheckSize(1); values[0] = props.Mid1Gain; return;
+    case EqualizerParamF::Mid1Center: CheckSize(1); values[0] = props.Mid1Center; return;
+    case EqualizerParamF::Mid1Width: CheckSize(1); values[0] = props.Mid1Width; return;
+    case EqualizerParamF::Mid2Gain: CheckSize(1); values[0] = props.Mid2Gain; return;
+    case EqualizerParamF::Mid2Center: CheckSize(1); values[0] = props.Mid2Center; return;
+    case EqualizerParamF::Mid2Width: CheckSize(1); values[0] = props.Mid2Width; return;
+    case EqualizerParamF::HighGain: CheckSize(1); values[0] = props.HighGain; return;
+    case EqualizerParamF::HighCutoff: CheckSize(1); values[0] = props.HighCutoff; return;
     }
 
     context.throw_error(AL_INVALID_ENUM, "Invalid equalizer float property {:#04x}",
         as_unsigned(param));
 }
-void EqualizerEffectHandler::GetParamfv(al::Context& context, const EqualizerProps &props, ALenum param, float *vals)
-{ GetParamf(context, props, param, vals); }
 
 
 #if ALSOFT_EAX
